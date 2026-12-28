@@ -12,15 +12,46 @@ enum UserRole {
   ADMIN
 }
 
+enum TaskType {
+  DSA
+  TIME
+}
+
+enum TaskUnit {
+  POINTS
+  MINUTES
+  HOURS
+}
+
+enum DsaDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum DsaStatus {
+  OPTIMAL
+  SOLVED
+}
+
+enum DayStatus {
+  COMPLETED
+  LEAVE
+  COMPENSATED
+  MISSED
+}
+
 model User {
-  id            String    @id @default(cuid())
+  id            String       @id @default(cuid())
   username      String
-  usernameLower String    @unique
+  usernameLower String       @unique
   passwordHash  String
-  role          UserRole  @default(USER)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  role          UserRole     @default(USER)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
   sessions      Session[]
+  createdTasks  Task[]       @relation("TaskCreator")
+  memberships   Membership[]
 
   @@map("users")
 }
@@ -35,4 +66,68 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+model Task {
+  id              String       @id @default(cuid())
+  creatorId       String
+  creator         User         @relation("TaskCreator", fields: [creatorId], references: [id])
+  name            String
+  type            TaskType
+  unit            TaskUnit
+  dailyMinimum    Int
+  weeklyTarget    Int?
+  leavesPerPeriod Int
+  periodWeeks     Int
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  memberships     Membership[]
+
+  @@map("tasks")
+}
+
+model Membership {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId     String
+  task       Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  joinDate   String
+  leaveDate  String?
+  createdAt  DateTime    @default(now())
+  entries    Entry[]
+  dayResults DayResult[]
+
+  @@index([userId, taskId])
+  @@map("memberships")
+}
+
+model DayResult {
+  id           String     @id @default(cuid())
+  membershipId String
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  appDate      String
+  result       DayStatus
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([membershipId, appDate])
+  @@map("day_results")
+}
+
+model Entry {
+  id             String         @id @default(cuid())
+  membershipId   String
+  membership     Membership     @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  appDate        String
+  questionNumber Int?
+  difficulty     DsaDifficulty?
+  status         DsaStatus?
+  minutes        Int?
+  pointsAwarded  Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([membershipId, appDate])
+  @@map("entries")
 }

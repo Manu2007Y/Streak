@@ -5,8 +5,15 @@ import { checkDbConnection } from './db.js';
 import { attachUser, csrfOriginCheck } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { createEntriesRouter } from './routes/entries.js';
+import { createHomeRouter } from './routes/home.js';
+import { createTasksRouter } from './routes/tasks.js';
 
-export function createApp() {
+export interface AppOptions {
+  now?: () => Date;
+}
+
+export function createApp(options: AppOptions = {}) {
   const app = express();
 
   app.use(
@@ -30,6 +37,9 @@ export function createApp() {
 
   app.use('/auth', authRouter);
   app.use('/admin', adminRouter);
+  app.use('/tasks', createTasksRouter(options.now));
+  app.use('/entries', createEntriesRouter(options.now));
+  app.use('/home', createHomeRouter(options.now));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error(err);

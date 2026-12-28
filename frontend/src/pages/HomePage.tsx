@@ -1,98 +1,138 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, CheckCircle2, Flame, Plus, RotateCcw, TrendingUp } from 'lucide-react';
-import { useState } from 'react';
-import { ActivityHeatmap } from '../components/streak/ActivityHeatmap';
-import { WeekDots } from '../components/streak/WeekDots';
+import { CheckCircle2, Flame, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ApiError, apiFetch } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { LogEntryModal } from '../components/entries/LogEntryModal';
+import { ActivityHeatmap, type HeatmapCellStatus } from '../components/streak/ActivityHeatmap';
+import { WeekDots, type WeekDayDot } from '../components/streak/WeekDots';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { StatusPill } from '../components/ui/StatusPill';
-import {
-  INITIAL_LEADERBOARDS,
-  INITIAL_MOCK_TASKS,
-  PAST_30_DAYS_HEATMAP,
-  type MockTaskCard,
-} from '../data/mockData';
+import { INITIAL_LEADERBOARDS } from '../data/mockData';
+import { type EntryItem } from '../types/entries';
+import { formatAmount, formatWeeklyTarget, type TaskSummary } from '../types/tasks';
+import { useResetCountdown } from '../utils/countdown';
 
 type SidebarPeriod = 'weekly' | 'monthly';
 
+interface HomeTaskCard extends TaskSummary {
+  todayProgress: number;
+  todayMet: boolean;
+  dailyStreak: number;
+  leavesLeft: number;
+  weekDays: WeekDayDot[];
+  todayEntries: EntryItem[];
+}
+
+interface HomeResponse {
+  todayAppDate: string;
+  nextResetAt: string;
+  tasks: HomeTaskCard[];
+  heatmap: { date: string; status: HeatmapCellStatus }[];
+  scoredQuestionsByTask: Record<string, number[]>;
+}
+
 export function HomePage() {
   const shouldReduceMotion = useReducedMotion();
-  const [tasks, setTasks] = useState<MockTaskCard[]>(INITIAL_MOCK_TASKS);
+  const { user } = useAuth();
+  const countdown = useResetCountdown();
+
+  const [tasks, setTasks] = useState<HomeTaskCard[]>([]);
+  const [heatmap, setHeatmap] = useState<{ date: string; status: HeatmapCellStatus }[]>([]);
+  const [todayAppDate, setTodayAppDate] = useState('');
+  const [scoredByTask, setScoredByTask] = useState<Record<string, number[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [modalTask, setModalTask] = useState<HomeTaskCard | null>(null);
+  const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [sidebarPeriod, setSidebarPeriod] = useState<SidebarPeriod>('weekly');
 
+  const loadData = async () => {
+    try {
+      const res = await apiFetch<HomeResponse>('/home');
+      setTasks(res.tasks);
+      setHeatmap(res.heatmap);
+      setTodayAppDate(res.todayAppDate);
+      setScoredByTask(res.scoredQuestionsByTask);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load home data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+  }, []);
+
+  const handleDeleteEntry = async (entryId: string) => {
+    try {
+      await apiFetch(`/entries/${entryId}`, { method: 'DELETE' });
+      setConfirmDeleteId(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete entry');
+    }
+  };
+
+  const bestStreak = tasks.reduce((max, t) => Math.max(max, t.dailyStreak), 0);
   const leaderboardBoard = INITIAL_LEADERBOARDS[0];
   const leaderboardRows =
     sidebarPeriod === 'weekly' ? leaderboardBoard.weekly : leaderboardBoard.monthly;
-
-  const handleLogEntry = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id !== taskId) return task;
-
-        if (task.isCompensationActive && task.compensationTarget) {
-          const nextProgress = Math.min(task.compensationTarget, task.todayProgress + 45);
-          const restored = nextProgress >= task.compensationTarget;
-          return {
-            ...task,
-            todayProgress: nextProgress,
-            isCompensationActive: !restored,
-            dailyStreak: restored ? (task.previousStreak ?? 31) + 2 : 0,
-            footerMeta: restored
-              ? 'Compensation complete • Streak restored 31 → 33 days'
-              : task.footerMeta,
-          };
-        }
-
-        const increment = task.type === 'DSA' ? 1 : 15;
-        const nextProgress = task.todayProgress + increment;
-        return {
-          ...task,
-          todayProgress: nextProgress,
-        };
-      }),
-    );
-  };
-
-  const handleReset = () => {
-    setTasks(INITIAL_MOCK_TASKS);
-  };
 
   return (
     <div className="space-y-6">
       {/* Greeting & Summary Strip */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">
-          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight">Good morning, Rohit</h1>
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight">
+            Good morning, {user?.username ?? 'friend'}
+          </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-            Monday, December 28 &bull; 94% on track today
+            {todayAppDate ? `App date: ${todayAppDate}` : 'Today'} &bull; Daily reset at 05:30 AM IST
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)] pt-0.5">
             <span>
               Active tasks:{' '}
-              <strong className="font-mono-tabular text-[var(--text-primary)]">3</strong>
+              <strong className="font-mono-tabular text-[var(--text-primary)]">{tasks.length}</strong>
             </span>
             <span aria-hidden="true" className="text-[var(--text-muted)]">
               &bull;
             </span>
             <span>
-              Personal streak:{' '}
-              <strong className="font-mono-tabular text-[var(--text-primary)]">22 days</strong>
+              Top streak:{' '}
+              <strong className="font-mono-tabular text-[var(--text-primary)]">
+                {bestStreak} days
+              </strong>
             </span>
             <span aria-hidden="true" className="text-[var(--text-muted)]">
               &bull;
             </span>
             <span>
               Next reset:{' '}
-              <strong className="font-mono-tabular text-[var(--text-primary)]">5h 32m</strong>
+              <strong className="font-mono-tabular text-[var(--text-primary)]">
+                {countdown.compact}
+              </strong>
             </span>
           </div>
         </div>
 
-        <Button variant="outline" onClick={handleReset} className="self-start sm:self-auto">
-          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-          <span>Reset Demo</span>
-        </Button>
+        <Link to="/tasks">
+          <Button variant="outline">Browse Tasks</Button>
+        </Link>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-[var(--accent-danger)]/35 bg-[var(--accent-danger-soft)] px-4 py-3 text-xs text-[var(--accent-danger)]"
+        >
+          {error}
+        </div>
+      )}
 
       {/* 2-Column Desktop Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(320px,0.95fr)] gap-6 items-start">
@@ -100,188 +140,213 @@ export function HomePage() {
         <div className="space-y-4">
           <h2 className="text-sm font-semibold text-[var(--text-secondary)]">Joined Tasks</h2>
 
-          <div className="space-y-4">
-            {tasks.map((task) => {
-              const target = task.isCompensationActive
-                ? (task.compensationTarget ?? task.dailyMinimum * 3)
-                : task.dailyMinimum;
-              const pct = Math.min(100, Math.round((task.todayProgress / target) * 100));
-              const metDaily = !task.isCompensationActive && task.todayProgress >= task.dailyMinimum;
+          {loading ? (
+            <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
+              Loading your tasks...
+            </Card>
+          ) : tasks.length === 0 ? (
+            <Card className="py-12 text-center space-y-3">
+              <p className="text-sm font-semibold">No joined tasks yet</p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Join a task or create one for your friend group to start logging today&apos;s work.
+              </p>
+              <div className="pt-1">
+                <Link to="/tasks">
+                  <Button variant="primary">Join a task</Button>
+                </Link>
+              </div>
+            </Card>
+          ) : (
+            <div className="space-y-4">
+              {tasks.map((task) => {
+                const pct = Math.min(100, Math.round((task.todayProgress / task.dailyMinimum) * 100));
 
-              if (task.isCompensationActive) {
                 return (
-                  <section
-                    key={task.id}
-                    className="rounded-[var(--radius-card)] border border-[var(--accent-ochre-border)] bg-[var(--accent-ochre-soft)] p-5 sm:p-6 space-y-4"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                  <Card key={task.id} className="space-y-4">
+                    <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                        <Link
+                          to={`/tasks/${task.id}`}
+                          className="text-base font-semibold text-[var(--text-primary)] hover:underline underline-offset-4"
+                        >
                           {task.name}
-                        </h3>
+                        </Link>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                          {task.type} &bull; {task.dailyMinimum} {task.unitLabel} minimum
+                          {task.type} &bull; {formatAmount(task.dailyMinimum, task.type, task.unit)}{' '}
+                          minimum
                         </p>
                       </div>
 
-                      <StatusPill status="compensating" label="Compensation Active" />
-                    </div>
-
-                    {/* Subtle Ochre Warning Box */}
-                    <div className="rounded-[10px] border border-[var(--accent-ochre-border)] bg-[var(--bg-surface)]/60 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--accent-ochre-text)]">
-                      <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                      <span className="font-medium">
-                        Missed Yesterday &bull; Streak:{' '}
-                        <span className="font-mono-tabular font-semibold">
-                          0 (Was {task.previousStreak})
-                        </span>
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      Target: Compensate 3x (
-                      <span className="font-mono-tabular font-medium text-[var(--text-primary)]">
-                        {target} {task.unitLabel}
-                      </span>{' '}
-                      required to restore{' '}
-                      <span className="font-mono-tabular font-medium text-[var(--text-primary)]">
-                        {(task.previousStreak ?? 31) + 2}-day
-                      </span>{' '}
-                      streak)
-                    </p>
-
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                      <div className="flex-1 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-mono-tabular">
-                          <span className="font-semibold text-[var(--text-primary)]">
-                            {task.todayProgress} / {target} {task.unitLabel} logged
-                          </span>
-                          <span className="text-[var(--text-muted)]">{pct}%</span>
-                        </div>
-                        <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                          <motion.div
-                            className="h-full bg-[var(--accent-ochre)] rounded-full"
-                            initial={false}
-                            animate={{ width: `${pct}%` }}
-                            transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: 'easeOut' }}
-                          />
-                        </div>
+                      <div className="hidden sm:block shrink-0">
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setEditingEntry(null);
+                            setModalTask(task);
+                          }}
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                          <span>Log Entry</span>
+                        </Button>
                       </div>
 
+                      <div className="sm:hidden text-right shrink-0">
+                        <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
+                          <span>{task.dailyStreak}</span>
+                          <Flame
+                            className={`w-4 h-4 ${
+                              task.dailyStreak > 0
+                                ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {task.dailyStreak}-day streak
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
+                          {formatAmount(task.todayProgress, task.type, task.unit)} /{' '}
+                          {formatAmount(task.dailyMinimum, task.type, task.unit)}{' '}
+                          {task.type === 'DSA' ? 'completed' : 'logged'}
+                        </p>
+
+                        <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                          <motion.div
+                            className="h-full bg-[var(--accent-jade)] rounded-full"
+                            initial={false}
+                            animate={{ width: `${pct}%` }}
+                            transition={{
+                              duration: shouldReduceMotion ? 0 : 0.25,
+                              ease: 'easeOut',
+                            }}
+                          />
+                        </div>
+
+                        {task.todayMet && (
+                          <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-jade-text)]">
+                            <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                            <span>Daily minimum met</span>
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="shrink-0">
+                        <WeekDots days={task.weekDays} />
+                      </div>
+
+                      <div className="hidden sm:block text-right shrink-0 pl-2">
+                        <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
+                          <span>{task.dailyStreak}</span>
+                          <Flame
+                            className={`w-4 h-4 ${
+                              task.dailyStreak > 0
+                                ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {task.dailyStreak}-day streak
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="sm:hidden">
                       <Button
-                        variant="ochre"
-                        onClick={() => handleLogEntry(task.id)}
-                        className="w-full sm:w-auto shrink-0"
+                        variant="outline"
+                        fullWidth
+                        onClick={() => {
+                          setEditingEntry(null);
+                          setModalTask(task);
+                        }}
                       >
-                        Compensate (3x)
-                      </Button>
-                    </div>
-
-                    <p className="text-xs text-[var(--text-secondary)]">{task.footerMeta}</p>
-                  </section>
-                );
-              }
-
-              return (
-                <Card key={task.id} className="space-y-4">
-                  {/* Top Row: Title + Mobile Streak / Desktop Log Button */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                        {task.name}
-                      </h3>
-                      <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        {task.type} &bull; {task.dailyMinimum} {task.unitLabel} minimum
-                      </p>
-                    </div>
-
-                    {/* Desktop + Log Entry button */}
-                    <div className="hidden sm:block shrink-0">
-                      <Button variant="outline" onClick={() => handleLogEntry(task.id)}>
                         <Plus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         <span>Log Entry</span>
                       </Button>
                     </div>
 
-                    {/* Mobile Streak Badge */}
-                    <div className="sm:hidden text-right shrink-0">
-                      <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
-                        <span>{task.dailyStreak}</span>
-                        <Flame
-                          className="w-4 h-4 text-[var(--accent-ochre)] fill-[var(--accent-ochre)]"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      </div>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        {task.dailyStreak}-day streak
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Middle Row: Progress + 7-Day Row + Desktop Streak */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    {/* Progress Bar */}
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
-                        {task.todayProgress} / {task.dailyMinimum} {task.unitLabel}{' '}
-                        {task.type === 'DSA' ? 'completed' : 'logged'}
-                      </p>
-
-                      <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                        <motion.div
-                          className="h-full bg-[var(--accent-jade)] rounded-full"
-                          initial={false}
-                          animate={{ width: `${pct}%` }}
-                          transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: 'easeOut' }}
-                        />
-                      </div>
-
-                      {metDaily && (
-                        <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-jade-text)]">
-                          <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
-                          <span>Daily minimum met</span>
+                    {task.todayEntries.length > 0 && (
+                      <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                        <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                          Today&apos;s entries
                         </p>
-                      )}
-                    </div>
+                        {task.todayEntries.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-lg bg-[var(--bg-elevated)]"
+                          >
+                            <div className="min-w-0 font-mono-tabular">
+                              {task.type === 'DSA' ? (
+                                <span>
+                                  #{entry.questionNumber} &bull; {entry.difficulty} &bull;{' '}
+                                  {entry.status} &bull;{' '}
+                                  <strong className="text-[var(--accent-jade-text)]">
+                                    +{entry.pointsAwarded} pts
+                                  </strong>
+                                </span>
+                              ) : (
+                                <span>
+                                  {formatAmount(entry.minutes ?? 0, task.type, task.unit)} logged
+                                </span>
+                              )}
+                            </div>
 
-                    {/* 7-Day Status Dots */}
-                    <div className="shrink-0">
-                      <WeekDots days={task.weekDays} />
-                    </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label="Edit entry"
+                                onClick={() => {
+                                  setEditingEntry(entry);
+                                  setModalTask(task);
+                                }}
+                                className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                              </button>
 
-                    {/* Desktop Streak Badge */}
-                    <div className="hidden sm:block text-right shrink-0 pl-2">
-                      <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
-                        <span>{task.dailyStreak}</span>
-                        <Flame
-                          className="w-4 h-4 text-[var(--accent-ochre)] fill-[var(--accent-ochre)]"
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
+                              {confirmDeleteId === entry.id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteEntry(entry.id)}
+                                  className="px-2 py-1 rounded-md text-[11px] font-medium bg-[var(--accent-danger)] text-white cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  aria-label="Delete entry"
+                                  onClick={() => setConfirmDeleteId(entry.id)}
+                                  className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--accent-danger)] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        {task.dailyStreak}-day streak
-                      </p>
-                    </div>
-                  </div>
+                    )}
 
-                  {/* Mobile Full-Width Log Entry Button */}
-                  <div className="sm:hidden">
-                    <Button variant="outline" fullWidth onClick={() => handleLogEntry(task.id)}>
-                      <Plus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      <span>Log Entry</span>
-                    </Button>
-                  </div>
-
-                  {/* Footer Metadata */}
-                  <p className="text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
-                    {task.footerMeta}
-                  </p>
-                </Card>
-              );
-            })}
-          </div>
+                    <p className="text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
+                      Weekly target: {formatWeeklyTarget(task)} &bull;{' '}
+                      <span className="font-mono-tabular">{task.leavesLeft}</span>{' '}
+                      {task.leavesLeft === 1 ? 'leave' : 'leaves'} left
+                    </p>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Right Column: Community & Insights */}
@@ -290,7 +355,6 @@ export function HomePage() {
             Community &amp; Insights
           </h2>
 
-          {/* Weekly Leaderboard Widget */}
           <Card className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -320,22 +384,17 @@ export function HomePage() {
 
             <div className="space-y-2.5">
               {leaderboardRows.map((row, idx) => (
-                <div
-                  key={row.userId}
-                  className="flex items-center justify-between gap-3 py-1.5"
-                >
+                <div key={row.userId} className="flex items-center justify-between gap-3 py-1.5">
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-4 text-xs font-mono-tabular text-[var(--text-muted)] shrink-0">
                       {idx + 1}
                     </span>
-
                     <div className="w-7 h-7 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-semibold shrink-0">
                       {row.initials}
                     </div>
-
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[var(--text-primary)] truncate">
-                        {row.username} {row.isCurrentUser ? '(You)' : ''}
+                        {row.username}
                       </p>
                       {row.wins > 0 && (
                         <p className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
@@ -351,26 +410,44 @@ export function HomePage() {
                       )}
                     </div>
                   </div>
-
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
-                      {row.score} {leaderboardBoard.unitLabel}
-                    </p>
-                  </div>
+                  <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)] shrink-0">
+                    {row.score} {leaderboardBoard.unitLabel}
+                  </p>
                 </div>
               ))}
             </div>
           </Card>
 
-          {/* Past 30 Days Activity Heatmap */}
           <Card className="space-y-3">
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
               Past 30 Days Activity
             </h3>
-            <ActivityHeatmap cells={PAST_30_DAYS_HEATMAP} />
+            <ActivityHeatmap
+              cells={
+                heatmap.length > 0
+                  ? heatmap
+                  : Array.from({ length: 30 }, (_, i) => ({ date: `${i}`, status: 'empty' as const }))
+              }
+            />
           </Card>
         </div>
       </div>
+
+      {modalTask && (
+        <LogEntryModal
+          task={modalTask}
+          todayAppDate={todayAppDate}
+          scoredQuestions={scoredByTask[modalTask.id] ?? []}
+          initialEntry={editingEntry}
+          onClose={() => {
+            setModalTask(null);
+            setEditingEntry(null);
+          }}
+          onSaved={() => {
+            void loadData();
+          }}
+        />
+      )}
     </div>
   );
 }

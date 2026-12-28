@@ -1,0 +1,167 @@
+import { Router } from 'express';
+import { prisma } from '../db.js';
+import { requireAuth } from '../middleware/auth.js';
+import { addDays, getAppDate, getMondayOfWeek, getNextResetAt } from '../rules/clock.js';
+import { computeDailyStreak, countLeavesUsedInPeriod } from '../rules/streak.js';
+import { closePendingDays } from '../services/dayCloser.js';
+
+const WEEK_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+
+export function createHomeRouter(now: () => Date = () => new Date()) {
+  const router = Router();
+  router.use(requireAuth);
+
+  router.get('/', async (req, res, next) => {
+    try {
+      const currentNow = now();
+      await closePendingDays(currentNow);
+
+      const userId = req.user!.id;
+      const todayAppDate = getAppDate(currentNow);
+      const nextResetAt = getNextResetAt(currentNow).toISOString();
+      const mondayDate = getMondayOfWeek(todayAppDate);
+
+      const memberships = await prisma.membership.findMany({
+        where: { userId, leaveDate: null },
+        include: {
+          task: true,
+          dayResults: { orderBy: { appDate: 'asc' } },
+          entries: {
+            where: { appDate: todayAppDate },
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      const taskCards = memberships.map((m) => {
+        const task = m.task;
+        const todayProgress = m.entries.reduce(
+          (sum, e) => sum + (task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
+          0,
+        );
+        const todayMet = todayProgress >= task.dailyMinimum;
+
+        const dailyStreak = computeDailyStreak(m.dayResults, todayMet);
+        const leavesUsed = countLeavesUsedInPeriod(
+          m.dayResults,
+          todayAppDate,
+          task.periodWeeks,
+        );
+        const leavesLeft = Math.max(0, task.leavesPerPeriod - leavesUsed);
+
+        const resultByDate = new Map(m.dayResults.map((dr) => [dr.appDate, dr.result]));
+        const weekDays = WEEK_LABELS.map((label, idx) => {
+          const d = addDays(mondayDate, idx);
+          if (d < m.joinDate || d > todayAppDate) {
+            return { label, state: 'upcoming' as const };
+          }
+          if (d === todayAppDate) {
+            return { label, state: todayMet ? ('done' as const) : ('upcoming' as const) };
+          }
+          const r = resultByDate.get(d);
+          if (r === 'COMPLETED') return { label, state: 'done' as const };
+          if (r === 'COMPENSATED') return { label, state: 'compensated' as const };
+          if (r === 'LEAVE') return { label, state: 'leave' as const };
+          if (r === 'MISSED') return { label, state: 'missed' as const };
+          return { label, state: 'upcoming' as const };
+        });
+
+        return {
+          id: task.id,
+          name: task.name,
+          type: task.type,
+          unit: task.unit,
+          dailyMinimum: task.dailyMinimum,
+          weeklyTarget: task.weeklyTarget,
+          leavesPerPeriod: task.leavesPerPeriod,
+          periodWeeks: task.periodWeeks,
+          joinDate: m.joinDate,
+          todayProgress,
+          todayMet,
+          dailyStreak,
+          leavesLeft,
+          weekDays,
+          todayEntries: m.entries.map((e) => ({
+            id: e.id,
+            taskId: task.id,
+            appDate: e.appDate,
+            questionNumber: e.questionNumber,
+            difficulty: e.difficulty,
+            status: e.status,
+            minutes: e.minutes,
+            pointsAwarded: e.pointsAwarded,
+          })),
+        };
+      });
+
+      // Build combined 30-day heatmap across active memberships
+      const heatmapStart = addDays(todayAppDate, -29);
+      const heatmap = Array.from({ length: 30 }, (_, idx) => {
+        const d = addDays(heatmapStart, idx);
+        let doneCount = 0;
+        let leaveCount = 0;
+        let missedCount = 0;
+
+        for (const m of memberships) {
+          if (d < m.joinDate) continue;
+          if (d === todayAppDate) {
+            const total = m.entries.reduce(
+              (s, e) => s + (m.task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
+              0,
+            );
+            if (total >= m.task.dailyMinimum) doneCount += 1;
+          } else {
+            const dr = m.dayResults.find((r) => r.appDate === d);
+            if (dr?.result === 'COMPLETED' || dr?.result === 'COMPENSATED') doneCount += 1;
+            else if (dr?.result === 'LEAVE') leaveCount += 1;
+            else if (dr?.result === 'MISSED') missedCount += 1;
+          }
+        }
+
+        let status: 'level1' | 'level2' | 'level3' | 'leave' | 'missed' | 'empty' = 'empty';
+        if (doneCount >= 3) status = 'level3';
+        else if (doneCount === 2) status = 'level2';
+        else if (doneCount === 1) status = 'level1';
+        else if (missedCount > 0) status = 'missed';
+        else if (leaveCount > 0) status = 'leave';
+
+        return { date: d, status };
+      });
+
+      const scoredEntries = await prisma.entry.findMany({
+        where: {
+          pointsAwarded: { gt: 0 },
+          questionNumber: { not: null },
+          membership: { userId },
+        },
+        select: {
+          questionNumber: true,
+          membership: { select: { taskId: true } },
+        },
+      });
+
+      const scoredQuestionsByTask: Record<string, number[]> = {};
+      for (const se of scoredEntries) {
+        if (se.questionNumber == null) continue;
+        const tid = se.membership.taskId;
+        if (!scoredQuestionsByTask[tid]) scoredQuestionsByTask[tid] = [];
+        if (!scoredQuestionsByTask[tid].includes(se.questionNumber)) {
+          scoredQuestionsByTask[tid].push(se.questionNumber);
+        }
+      }
+
+      res.json({
+        todayAppDate,
+        nextResetAt,
+        tasks: taskCards,
+        heatmap,
+        scoredQuestionsByTask,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

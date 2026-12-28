@@ -7,6 +7,8 @@ import { AdminPage } from './pages/AdminPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { LoginPage } from './pages/LoginPage';
+import { TaskDetailPage } from './pages/TaskDetailPage';
+import { TasksPage } from './pages/TasksPage';
 import { ThemeProvider } from './theme/ThemeContext';
 
 const tabRoutes: Record<NavTab, string> = {
@@ -57,17 +59,8 @@ function ProtectedShell() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/leaderboard" element={<LeaderboardPage />} />
-        <Route
-          path="/tasks"
-          element={
-            <Card className="text-center py-12 space-y-2">
-              <h1 className="text-lg font-semibold">Tasks</h1>
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-                Tasks management will be built in Phase 2.
-              </p>
-            </Card>
-          }
-        />
+        <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/tasks/:id" element={<TaskDetailPage />} />
         <Route
           path="/activity"
           element={

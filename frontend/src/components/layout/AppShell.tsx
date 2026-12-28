@@ -14,6 +14,7 @@ import {
 import { type ReactNode } from 'react';
 import { type AuthUser } from '../../auth/AuthContext';
 import { useTheme } from '../../theme/ThemeContext';
+import { useResetCountdown } from '../../utils/countdown';
 
 export type NavTab = 'home' | 'tasks' | 'leaderboard' | 'activity' | 'admin' | 'profile';
 
@@ -36,6 +37,7 @@ export function AppShell({
 }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
   const shouldReduceMotion = useReducedMotion();
+  const countdown = useResetCountdown();
 
   const desktopTabs: { id: NavTab; label: string }[] = [
     { id: 'home', label: 'Home' },
@@ -98,7 +100,7 @@ export function AppShell({
             <div className="inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] font-mono-tabular whitespace-nowrap">
               <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>
-                Resets in 05:32:14<span className="hidden lg:inline"> &bull; 05:30 AM IST</span>
+                Resets in {countdown.hhmmss}<span className="hidden lg:inline"> &bull; 05:30 AM IST</span>
               </span>
             </div>
 
@@ -153,7 +155,7 @@ export function AppShell({
         <div className="flex items-center gap-1">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] font-mono-tabular">
             <Clock className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
-            <span>05:32</span>
+            <span>{countdown.short}</span>
           </div>
 
           <button

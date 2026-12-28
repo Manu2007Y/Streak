@@ -1,0 +1,118 @@
+import 'dotenv/config';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from './app.js';
+import { prisma } from './db.js';
+
+const app = createApp();
+const TEST_PREFIX = `test_p2_${Date.now()}`;
+
+describe('Phase 2: Tasks', () => {
+  const user1Agent = request.agent(app);
+  const user2Agent = request.agent(app);
+
+  beforeAll(async () => {
+    await user1Agent.post('/auth/signup').send({
+      username: `${TEST_PREFIX}_u1`,
+      password: 'password123',
+    });
+    await user2Agent.post('/auth/signup').send({
+      username: `${TEST_PREFIX}_u2`,
+      password: 'password123',
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.task.deleteMany({
+      where: { name: { startsWith: TEST_PREFIX } },
+    });
+    await prisma.user.deleteMany({
+      where: { usernameLower: { startsWith: TEST_PREFIX.toLowerCase() } },
+    });
+    await prisma.$disconnect();
+  });
+
+  it('requires authentication for /tasks', async () => {
+    const res = await request(app).get('/tasks');
+    expect(res.status).toBe(401);
+  });
+
+  it('creates DSA and Time tasks, lets a second user join with identical rules, and locks rules', async () => {
+    // User 1 creates a DSA task
+    const dsaRes = await user1Agent.post('/tasks').send({
+      name: `${TEST_PREFIX} DSA`,
+      type: 'DSA',
+      dailyMinimum: 2,
+      leavesPerPeriod: 2,
+      periodWeeks: 4,
+    });
+
+    expect(dsaRes.status).toBe(201);
+    expect(dsaRes.body.task.type).toBe('DSA');
+    expect(dsaRes.body.task.unit).toBe('POINTS');
+    expect(dsaRes.body.task.dailyMinimum).toBe(2);
+    expect(dsaRes.body.task.weeklyTarget).toBe(1);
+    expect(dsaRes.body.task.isMember).toBe(true);
+
+    const dsaId = dsaRes.body.task.id as string;
+
+    // User 1 creates a Time task in HOURS (1.5h daily, 2h weekly target -> stored as 90 & 120 mins)
+    const timeRes = await user1Agent.post('/tasks').send({
+      name: `${TEST_PREFIX} Reading`,
+      type: 'TIME',
+      unit: 'HOURS',
+      dailyMinimum: 1.5,
+      weeklyTarget: 2,
+      leavesPerPeriod: 1,
+      periodWeeks: 2,
+    });
+
+    expect(timeRes.status).toBe(201);
+    expect(timeRes.body.task.unit).toBe('HOURS');
+    expect(timeRes.body.task.dailyMinimum).toBe(90);
+    expect(timeRes.body.task.weeklyTarget).toBe(120);
+
+    // User 2 lists tasks and joins DSA task
+    const listBefore = await user2Agent.get('/tasks');
+    expect(listBefore.status).toBe(200);
+    const listedDsa = listBefore.body.tasks.find((t: { id: string }) => t.id === dsaId);
+    expect(listedDsa.isMember).toBe(false);
+
+    const joinRes = await user2Agent.post(`/tasks/${dsaId}/join`);
+    expect(joinRes.status).toBe(201);
+
+    // User 2 sees identical rules and appears in members list
+    const detailRes = await user2Agent.get(`/tasks/${dsaId}`);
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.task.dailyMinimum).toBe(dsaRes.body.task.dailyMinimum);
+    expect(detailRes.body.task.weeklyTarget).toBe(dsaRes.body.task.weeklyTarget);
+    expect(detailRes.body.task.leavesPerPeriod).toBe(dsaRes.body.task.leavesPerPeriod);
+    expect(detailRes.body.task.periodWeeks).toBe(dsaRes.body.task.periodWeeks);
+    expect(detailRes.body.task.isMember).toBe(true);
+    expect(detailRes.body.task.members).toHaveLength(2);
+
+    // Neither user can modify task rules
+    const patchRes = await user2Agent.patch(`/tasks/${dsaId}`).send({ dailyMinimum: 1 });
+    expect(patchRes.status).toBe(403);
+    const putRes = await user1Agent.put(`/tasks/${dsaId}`).send({ dailyMinimum: 1 });
+    expect(putRes.status).toBe(403);
+
+    // User 2 leaves and re-joins -> preserves old membership row and creates new active row
+    const leaveRes = await user2Agent.post(`/tasks/${dsaId}/leave`);
+    expect(leaveRes.status).toBe(200);
+
+    const rejoinRes = await user2Agent.post(`/tasks/${dsaId}/join`);
+    expect(rejoinRes.status).toBe(201);
+
+    const u2 = await prisma.user.findUnique({
+      where: { usernameLower: `${TEST_PREFIX}_u2`.toLowerCase() },
+    });
+    const memberships = await prisma.membership.findMany({
+      where: { userId: u2!.id, taskId: dsaId },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(memberships).toHaveLength(2);
+    expect(memberships[0].leaveDate).not.toBeNull();
+    expect(memberships[1].leaveDate).toBeNull();
+  });
+});
