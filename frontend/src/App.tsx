@@ -53,6 +53,7 @@ function ProtectedShell() {
       user={user}
       activeTab={activeTab}
       onSelectTab={(tab) => navigate(tabRoutes[tab])}
+      onQuickLog={() => navigate('/?log=1')}
       onLogout={() => {
         void logout().then(() => navigate('/login', { replace: true }));
       }}

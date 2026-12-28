@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Skeleton } from '../components/ui/Skeleton';
 import {
   formatAmount,
   formatWeeklyTarget,
@@ -160,9 +161,19 @@ export function TasksPage() {
       )}
 
       {loading ? (
-        <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
-          Loading tasks...
-        </Card>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[1, 2].map((n) => (
+            <Card key={n} className="space-y-4">
+              <Skeleton className="h-5 w-40" />
+              <div className="grid grid-cols-3 gap-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+              <Skeleton className="h-9 w-24 ml-auto" />
+            </Card>
+          ))}
+        </div>
       ) : tasks.length === 0 ? (
         <Card className="py-12 text-center space-y-3">
           <p className="text-sm font-semibold">No tasks yet</p>

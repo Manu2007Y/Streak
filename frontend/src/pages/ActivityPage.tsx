@@ -4,6 +4,7 @@ import { ApiError, apiFetch } from '../api/client';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Skeleton } from '../components/ui/Skeleton';
 import { StatusPill, type DayStatus } from '../components/ui/StatusPill';
 import { type EntryItem } from '../types/entries';
 import { formatAmount, type TaskSummary, type TaskType, type TaskUnit } from '../types/tasks';
@@ -206,8 +207,10 @@ export function ActivityPage() {
       </div>
 
       {loading ? (
-        <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
-          Loading activity...
+        <Card className="space-y-3">
+          {[1, 2, 3].map((n) => (
+            <Skeleton key={n} className="h-10 w-full" />
+          ))}
         </Card>
       ) : !activeTaskActivity ? (
         <Card className="py-12 text-center text-xs text-[var(--text-secondary)]">

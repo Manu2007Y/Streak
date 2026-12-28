@@ -16,6 +16,11 @@ coverage/
 *.log
 npm-debug.log*
 
+# Backups
+backups/
+*.sql
+*.sql.gz
+
 # OS / Editor
 .DS_Store
 .vscode/

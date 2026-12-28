@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Flame, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
@@ -9,6 +9,7 @@ import { ActivityHeatmap, type HeatmapCellStatus } from '../components/streak/Ac
 import { WeekDots, type WeekDayDot } from '../components/streak/WeekDots';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Skeleton } from '../components/ui/Skeleton';
 import { StatusPill } from '../components/ui/StatusPill';
 import { type EntryItem } from '../types/entries';
 import { formatAmount, formatWeeklyTarget, type TaskSummary } from '../types/tasks';
@@ -62,6 +63,7 @@ export function HomePage() {
   const shouldReduceMotion = useReducedMotion();
   const { user } = useAuth();
   const countdown = useResetCountdown();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [tasks, setTasks] = useState<HomeTaskCard[]>([]);
   const [heatmap, setHeatmap] = useState<{ date: string; status: HeatmapCellStatus }[]>([]);
@@ -110,6 +112,14 @@ export function HomePage() {
   useEffect(() => {
     void loadData();
   }, []);
+
+  useEffect(() => {
+    if (searchParams.get('log') === '1' && tasks.length > 0 && !modalTask) {
+      setEditingEntry(null);
+      setModalTask(tasks[0]);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, tasks, modalTask, setSearchParams]);
 
   const handleDeleteEntry = async (entryId: string) => {
     try {
@@ -195,9 +205,18 @@ export function HomePage() {
           <h2 className="text-sm font-semibold text-[var(--text-secondary)]">Joined Tasks</h2>
 
           {loading ? (
-            <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
-              Loading your tasks...
-            </Card>
+            <div className="space-y-4">
+              {[1, 2].map((n) => (
+                <Card key={n} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-5 w-36" />
+                    <Skeleton className="h-9 w-24" />
+                  </div>
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-4 w-48" />
+                </Card>
+              ))}
+            </div>
           ) : tasks.length === 0 ? (
             <Card className="py-12 text-center space-y-3">
               <p className="text-sm font-semibold">No joined tasks yet</p>

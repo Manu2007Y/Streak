@@ -1,6 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { checkDbConnection } from './db.js';
 import { attachUser, csrfOriginCheck } from './middleware/auth.js';
 import { createActivityRouter } from './routes/activity.js';
@@ -17,6 +19,7 @@ export interface AppOptions {
 
 export function createApp(options: AppOptions = {}) {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     cors({
@@ -29,7 +32,8 @@ export function createApp(options: AppOptions = {}) {
   app.use(csrfOriginCheck);
   app.use(attachUser);
 
-  app.get('/health', async (_req, res) => {
+  const api = Router();
+  api.get('/health', async (_req, res) => {
     const dbConnected = await checkDbConnection();
     res.json({
       status: 'ok',
@@ -37,13 +41,27 @@ export function createApp(options: AppOptions = {}) {
     });
   });
 
-  app.use('/auth', authRouter);
-  app.use('/admin', adminRouter);
-  app.use('/tasks', createTasksRouter(options.now));
-  app.use('/entries', createEntriesRouter(options.now));
-  app.use('/home', createHomeRouter(options.now));
-  app.use('/leaderboards', createLeaderboardsRouter(options.now));
-  app.use('/activity', createActivityRouter(options.now));
+  api.use('/auth', authRouter);
+  api.use('/admin', adminRouter);
+  api.use('/tasks', createTasksRouter(options.now));
+  api.use('/entries', createEntriesRouter(options.now));
+  api.use('/home', createHomeRouter(options.now));
+  api.use('/leaderboards', createLeaderboardsRouter(options.now));
+  api.use('/activity', createActivityRouter(options.now));
+
+  // Support both /api/* (production single-origin & Vite proxy) and /* (direct/tests)
+  app.use('/api', api);
+  app.use('/', api);
+
+  if (process.env.NODE_ENV === 'production') {
+    const distDir = path.resolve(process.cwd(), '../frontend/dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error(err);
