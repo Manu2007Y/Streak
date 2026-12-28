@@ -7,6 +7,7 @@ import {
   countLeavesUsedInPeriod,
   getCompensationRequiredAmount,
 } from '../rules/streak.js';
+import { computeWeeklyStreak, isWeeklyTargetMet } from '../rules/weekly.js';
 import { closePendingDays } from '../services/dayCloser.js';
 
 const WEEK_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
@@ -31,7 +32,6 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           dayResults: { orderBy: { appDate: 'asc' } },
           compensations: { orderBy: { missedDate: 'asc' } },
           entries: {
-            where: { appDate: todayAppDate },
             orderBy: { createdAt: 'desc' },
           },
         },
@@ -40,7 +40,8 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
 
       const taskCards = memberships.map((m) => {
         const task = m.task;
-        const todayProgress = m.entries.reduce(
+        const todayEntries = m.entries.filter((e) => e.appDate === todayAppDate);
+        const todayProgress = todayEntries.reduce(
           (sum, e) => sum + (task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
           0,
         );
@@ -90,6 +91,25 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           return { label, state: 'upcoming' as const };
         });
 
+        const weekSunday = addDays(mondayDate, 6);
+        const currentWeekEntries = m.entries.filter(
+          (e) => e.appDate >= mondayDate && e.appDate <= weekSunday,
+        );
+        const weeklyTargetMet = isWeeklyTargetMet({
+          taskType: task.type,
+          weeklyTarget: task.weeklyTarget,
+          weekEntries: currentWeekEntries,
+        });
+        const weeklyStreak = computeWeeklyStreak({
+          joinDate: m.joinDate,
+          todayAppDate,
+          dayResults: m.dayResults,
+          compensations: m.compensations,
+          entries: m.entries,
+          taskType: task.type,
+          weeklyTarget: task.weeklyTarget,
+        });
+
         return {
           id: task.id,
           name: task.name,
@@ -103,6 +123,8 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           todayProgress,
           todayMet,
           dailyStreak,
+          weeklyStreak,
+          weeklyTargetMet,
           leavesLeft,
           compensation: openComp
             ? {
@@ -113,7 +135,7 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
               }
             : null,
           weekDays,
-          todayEntries: m.entries.map((e) => ({
+          todayEntries: todayEntries.map((e) => ({
             id: e.id,
             taskId: task.id,
             appDate: e.appDate,
@@ -137,10 +159,12 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         for (const m of memberships) {
           if (d < m.joinDate) continue;
           if (d === todayAppDate) {
-            const total = m.entries.reduce(
-              (s, e) => s + (m.task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
-              0,
-            );
+            const total = m.entries
+              .filter((e) => e.appDate === todayAppDate)
+              .reduce(
+                (s, e) => s + (m.task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
+                0,
+              );
             if (total >= m.task.dailyMinimum) doneCount += 1;
           } else {
             const dr = m.dayResults.find((r) => r.appDate === d);

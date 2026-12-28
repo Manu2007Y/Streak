@@ -28,6 +28,8 @@ interface HomeTaskCard extends TaskSummary {
   todayProgress: number;
   todayMet: boolean;
   dailyStreak: number;
+  weeklyStreak: number;
+  weeklyTargetMet: boolean;
   leavesLeft: number;
   compensation: HomeCompensation | null;
   weekDays: WeekDayDot[];
@@ -464,7 +466,19 @@ export function HomePage() {
                     )}
 
                     <p className="text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
-                      Weekly target: {formatWeeklyTarget(task)} &bull;{' '}
+                      Weekly target: {formatWeeklyTarget(task)}{' '}
+                      <span
+                        className={
+                          task.weeklyTargetMet
+                            ? 'text-[var(--accent-jade-text)] font-medium'
+                            : 'text-[var(--text-muted)]'
+                        }
+                      >
+                        ({task.weeklyTargetMet ? 'Met ✓' : 'Pending'})
+                      </span>{' '}
+                      &bull;{' '}
+                      <span className="font-mono-tabular">{task.weeklyStreak}w</span> weekly streak
+                      &bull;{' '}
                       <span className="font-mono-tabular">{task.leavesLeft}</span>{' '}
                       {task.leavesLeft === 1 ? 'leave' : 'leaves'} left
                     </p>
