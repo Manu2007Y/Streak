@@ -64,6 +64,7 @@ model User {
   sessions      Session[]
   createdTasks  Task[]       @relation("TaskCreator")
   memberships   Membership[]
+  auditLogs     AuditLog[]
 
   @@map("users")
 }
@@ -158,6 +159,20 @@ model PeriodResult {
 
   @@unique([taskId, periodType, periodKey])
   @@map("period_results")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  adminId    String
+  admin      User     @relation(fields: [adminId], references: [id])
+  action     String
+  targetType String
+  targetId   String
+  details    Json
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("audit_log")
 }
 
 model Entry {

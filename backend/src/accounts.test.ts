@@ -25,6 +25,9 @@ describe('Phase 1: Accounts', () => {
   });
 
   afterAll(async () => {
+    await prisma.auditLog.deleteMany({
+      where: { admin: { usernameLower: { startsWith: TEST_PREFIX.toLowerCase() } } },
+    });
     await prisma.user.deleteMany({
       where: { usernameLower: { startsWith: TEST_PREFIX.toLowerCase() } },
     });
