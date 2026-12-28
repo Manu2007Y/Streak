@@ -3,6 +3,7 @@ import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { checkDbConnection } from './db.js';
 import { attachUser, csrfOriginCheck } from './middleware/auth.js';
+import { createActivityRouter } from './routes/activity.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { createEntriesRouter } from './routes/entries.js';
@@ -42,6 +43,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/entries', createEntriesRouter(options.now));
   app.use('/home', createHomeRouter(options.now));
   app.use('/leaderboards', createLeaderboardsRouter(options.now));
+  app.use('/activity', createActivityRouter(options.now));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error(err);

@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell, type NavTab } from './components/layout/AppShell';
 import { Card } from './components/ui/Card';
+import { ActivityPage } from './pages/ActivityPage';
 import { AdminPage } from './pages/AdminPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
@@ -61,17 +62,7 @@ function ProtectedShell() {
         <Route path="/leaderboard" element={<LeaderboardPage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/tasks/:id" element={<TaskDetailPage />} />
-        <Route
-          path="/activity"
-          element={
-            <Card className="text-center py-12 space-y-2">
-              <h1 className="text-lg font-semibold">My Activity</h1>
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-                Activity history &amp; Excel export will be built in Phase 8.
-              </p>
-            </Card>
-          }
-        />
+        <Route path="/activity" element={<ActivityPage />} />
         <Route
           path="/admin"
           element={user.role === 'ADMIN' ? <AdminPage /> : <Navigate to="/" replace />}

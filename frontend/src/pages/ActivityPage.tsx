@@ -1,0 +1,423 @@
+import { Download, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ApiError, apiFetch } from '../api/client';
+import { LogEntryModal } from '../components/entries/LogEntryModal';
+import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { StatusPill, type DayStatus } from '../components/ui/StatusPill';
+import { type EntryItem } from '../types/entries';
+import { formatAmount, type TaskSummary, type TaskType, type TaskUnit } from '../types/tasks';
+
+type ActivityDayStatus = 'completed' | 'leave' | 'compensated' | 'missed' | 'in progress';
+
+interface ActivityRow {
+  entryId: string | null;
+  taskId: string;
+  appDate: string;
+  questionNumber: number | null;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  status: 'OPTIMAL' | 'SOLVED' | null;
+  pointsAwarded: number | null;
+  minutes: number | null;
+  dailyMinimum: number;
+  dayStatus: ActivityDayStatus;
+}
+
+interface TaskActivity {
+  task: {
+    id: string;
+    name: string;
+    type: TaskType;
+    unit: TaskUnit;
+    dailyMinimum: number;
+    isMember: boolean;
+  };
+  rows: ActivityRow[];
+}
+
+interface ActivityResponse {
+  todayAppDate: string;
+  tasks: TaskActivity[];
+  scoredQuestionsByTask: Record<string, number[]>;
+}
+
+function toPillStatus(status: ActivityDayStatus): DayStatus {
+  if (status === 'in progress') return 'in_progress';
+  return status;
+}
+
+export function ActivityPage() {
+  const [data, setData] = useState<ActivityResponse | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string>('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const loadActivity = async (from = fromDate, to = toDate) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      const qs = params.toString();
+      const res = await apiFetch<ActivityResponse>(`/activity${qs ? `?${qs}` : ''}`);
+      setData(res);
+      if (res.tasks.length > 0 && !res.tasks.some((t) => t.task.id === selectedTaskId)) {
+        setSelectedTaskId(res.tasks[0].task.id);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load activity');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadActivity();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromDate, toDate]);
+
+  const handleDelete = async (entryId: string) => {
+    try {
+      await apiFetch(`/entries/${entryId}`, { method: 'DELETE' });
+      setConfirmDeleteId(null);
+      await loadActivity();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete entry');
+    }
+  };
+
+  const handleDownloadExcel = () => {
+    const params = new URLSearchParams();
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
+    const qs = params.toString();
+    window.location.href = `/api/activity/export${qs ? `?${qs}` : ''}`;
+  };
+
+  const activeTaskActivity =
+    data?.tasks.find((t) => t.task.id === selectedTaskId) ?? data?.tasks[0] ?? null;
+
+  const modalTaskSummary: TaskSummary | null = activeTaskActivity
+    ? {
+        id: activeTaskActivity.task.id,
+        name: activeTaskActivity.task.name,
+        type: activeTaskActivity.task.type,
+        unit: activeTaskActivity.task.unit,
+        dailyMinimum: activeTaskActivity.task.dailyMinimum,
+        weeklyTarget: null,
+        leavesPerPeriod: 0,
+        periodWeeks: 1,
+        creator: { id: '', username: '' },
+        memberCount: 0,
+        isMember: activeTaskActivity.task.isMember,
+        joinDate: null,
+        createdAt: '',
+      }
+    : null;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight">My Activity</h1>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+            Full history per task from day one. Export matches what you see here.
+          </p>
+        </div>
+
+        <Button
+          variant="outline"
+          onClick={handleDownloadExcel}
+          disabled={!data || data.tasks.length === 0}
+        >
+          <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>Download Excel (.xlsx)</span>
+        </Button>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-[var(--accent-danger)]/35 bg-[var(--accent-danger-soft)] px-4 py-3 text-xs text-[var(--accent-danger)]"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* Task Tabs & Date Filters */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Activity tasks">
+          {data?.tasks.map((item) => {
+            const active = item.task.id === activeTaskActivity?.task.id;
+            return (
+              <button
+                key={item.task.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSelectedTaskId(item.task.id)}
+                className={`min-h-[44px] px-4 rounded-[var(--radius-control)] text-xs sm:text-sm font-medium border cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[var(--accent-jade)] text-white border-transparent'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {item.task.name}
+                {!item.task.isMember ? ' (Left)' : ''}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="From date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="min-h-[44px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
+          />
+          <span className="text-xs text-[var(--text-muted)]">to</span>
+          <input
+            type="date"
+            aria-label="To date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="min-h-[44px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
+          />
+          {(fromDate || toDate) && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setFromDate('');
+                setToDate('');
+              }}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
+          Loading activity...
+        </Card>
+      ) : !activeTaskActivity ? (
+        <Card className="py-12 text-center text-xs text-[var(--text-secondary)]">
+          No activity yet. Join a task and log your first entry!
+        </Card>
+      ) : activeTaskActivity.rows.length === 0 ? (
+        <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
+          No entries found for the selected filter.
+        </Card>
+      ) : (
+        <>
+          {/* Desktop Table */}
+          <Card className="hidden md:block overflow-x-auto p-0">
+            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                  <th className="py-3.5 px-4 font-medium">Date</th>
+                  {activeTaskActivity.task.type === 'DSA' ? (
+                    <>
+                      <th className="py-3.5 px-4 font-medium">Question #</th>
+                      <th className="py-3.5 px-4 font-medium">Difficulty</th>
+                      <th className="py-3.5 px-4 font-medium">Status</th>
+                      <th className="py-3.5 px-4 font-medium">Points</th>
+                    </>
+                  ) : (
+                    <>
+                      <th className="py-3.5 px-4 font-medium">Time Spent</th>
+                      <th className="py-3.5 px-4 font-medium">Daily Minimum</th>
+                    </>
+                  )}
+                  <th className="py-3.5 px-4 font-medium">Day Status</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {activeTaskActivity.rows.map((row, idx) => (
+                  <tr
+                    key={row.entryId ?? `${row.appDate}-${idx}`}
+                    className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
+                  >
+                    <td className="py-3 px-4 font-mono-tabular">{row.appDate}</td>
+                    {activeTaskActivity.task.type === 'DSA' ? (
+                      <>
+                        <td className="py-3 px-4 font-mono-tabular">
+                          {row.questionNumber != null ? `#${row.questionNumber}` : '—'}
+                        </td>
+                        <td className="py-3 px-4">{row.difficulty ?? '—'}</td>
+                        <td className="py-3 px-4">{row.status ?? '—'}</td>
+                        <td className="py-3 px-4 font-mono-tabular font-semibold">
+                          {row.pointsAwarded ?? 0}
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="py-3 px-4 font-mono-tabular">
+                          {formatAmount(
+                            row.minutes ?? 0,
+                            activeTaskActivity.task.type,
+                            activeTaskActivity.task.unit,
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono-tabular text-[var(--text-secondary)]">
+                          {formatAmount(
+                            row.dailyMinimum,
+                            activeTaskActivity.task.type,
+                            activeTaskActivity.task.unit,
+                          )}
+                        </td>
+                      </>
+                    )}
+                    <td className="py-3 px-4">
+                      <StatusPill status={toPillStatus(row.dayStatus)} label={row.dayStatus} />
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      {row.entryId ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Edit entry"
+                            onClick={() =>
+                              setEditingEntry({
+                                id: row.entryId!,
+                                taskId: row.taskId,
+                                appDate: row.appDate,
+                                questionNumber: row.questionNumber,
+                                difficulty: row.difficulty,
+                                status: row.status,
+                                minutes: row.minutes,
+                                pointsAwarded: row.pointsAwarded ?? 0,
+                              })
+                            }
+                            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                          </button>
+                          {confirmDeleteId === row.entryId ? (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(row.entryId!)}
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent-danger)] text-white cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label="Delete entry"
+                              onClick={() => setConfirmDeleteId(row.entryId!)}
+                              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text-secondary)] hover:text-[var(--accent-danger)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-[var(--text-muted)]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+
+          {/* Mobile Stacked Cards */}
+          <div className="md:hidden space-y-3">
+            {activeTaskActivity.rows.map((row, idx) => (
+              <Card key={row.entryId ?? `${row.appDate}-${idx}`} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono-tabular font-semibold">{row.appDate}</span>
+                  <StatusPill status={toPillStatus(row.dayStatus)} label={row.dayStatus} />
+                </div>
+
+                <div className="text-xs font-mono-tabular text-[var(--text-secondary)]">
+                  {activeTaskActivity.task.type === 'DSA' ? (
+                    row.questionNumber != null ? (
+                      <span>
+                        #{row.questionNumber} &bull; {row.difficulty} &bull; {row.status} &bull;{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          +{row.pointsAwarded ?? 0} pts
+                        </strong>
+                      </span>
+                    ) : (
+                      <span>No entries logged</span>
+                    )
+                  ) : (
+                    <span>
+                      {formatAmount(
+                        row.minutes ?? 0,
+                        activeTaskActivity.task.type,
+                        activeTaskActivity.task.unit,
+                      )}{' '}
+                      / Min{' '}
+                      {formatAmount(
+                        row.dailyMinimum,
+                        activeTaskActivity.task.type,
+                        activeTaskActivity.task.unit,
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                {row.entryId && (
+                  <div className="flex items-center justify-end gap-2 pt-1 border-t border-[var(--border-subtle)]">
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        setEditingEntry({
+                          id: row.entryId!,
+                          taskId: row.taskId,
+                          appDate: row.appDate,
+                          questionNumber: row.questionNumber,
+                          difficulty: row.difficulty,
+                          status: row.status,
+                          minutes: row.minutes,
+                          pointsAwarded: row.pointsAwarded ?? 0,
+                        })
+                      }
+                    >
+                      Edit
+                    </Button>
+                    {confirmDeleteId === row.entryId ? (
+                      <Button variant="ochre" onClick={() => handleDelete(row.entryId!)}>
+                        Confirm Delete
+                      </Button>
+                    ) : (
+                      <Button variant="ghost" onClick={() => setConfirmDeleteId(row.entryId!)}>
+                        Delete
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </Card>
+            ))}
+          </div>
+        </>
+      )}
+
+      {editingEntry && modalTaskSummary && data && (
+        <LogEntryModal
+          task={modalTaskSummary}
+          todayAppDate={data.todayAppDate}
+          scoredQuestions={data.scoredQuestionsByTask[modalTaskSummary.id] ?? []}
+          initialEntry={editingEntry}
+          onClose={() => setEditingEntry(null)}
+          onSaved={() => {
+            void loadActivity();
+          }}
+        />
+      )}
+    </div>
+  );
+}
