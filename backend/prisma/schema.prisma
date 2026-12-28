@@ -41,6 +41,13 @@ enum DayStatus {
   MISSED
 }
 
+enum CompensationState {
+  OFFERED
+  ACTIVE
+  SUCCEEDED
+  FAILED
+}
+
 model User {
   id            String       @id @default(cuid())
   username      String
@@ -87,16 +94,17 @@ model Task {
 }
 
 model Membership {
-  id         String      @id @default(cuid())
-  userId     String
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  taskId     String
-  task       Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  joinDate   String
-  leaveDate  String?
-  createdAt  DateTime    @default(now())
-  entries    Entry[]
-  dayResults DayResult[]
+  id            String         @id @default(cuid())
+  userId        String
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId        String
+  task          Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  joinDate      String
+  leaveDate     String?
+  createdAt     DateTime       @default(now())
+  entries       Entry[]
+  dayResults    DayResult[]
+  compensations Compensation[]
 
   @@index([userId, taskId])
   @@map("memberships")
@@ -113,6 +121,22 @@ model DayResult {
 
   @@unique([membershipId, appDate])
   @@map("day_results")
+}
+
+model Compensation {
+  id           String            @id @default(cuid())
+  membershipId String
+  membership   Membership        @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  missedDate   String
+  targetDate   String
+  state        CompensationState @default(OFFERED)
+  streakBefore Int
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@unique([membershipId, missedDate])
+  @@index([membershipId, targetDate])
+  @@map("compensations")
 }
 
 model Entry {

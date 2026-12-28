@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getAppDate } from '../rules/clock.js';
+import { closePendingDays } from '../services/dayCloser.js';
 
 const createTaskSchema = z.object({
   name: z.string().trim().min(2, 'Task name must be at least 2 characters').max(60),
@@ -256,6 +257,46 @@ tasksRouter.post('/:id/leave', async (req, res, next) => {
     });
 
     res.json({ ok: true, leaveDate });
+  } catch (err) {
+    next(err);
+  }
+});
+
+tasksRouter.post('/:id/compensate', async (req, res, next) => {
+  try {
+    const taskId = String(req.params.id);
+    const userId = req.user!.id;
+    const currentNow = now();
+    await closePendingDays(currentNow, userId);
+    const today = getAppDate(currentNow);
+
+    const membership = await prisma.membership.findFirst({
+      where: { userId, taskId, leaveDate: null },
+    });
+    if (!membership) {
+      res.status(404).json({ error: 'Active membership not found' });
+      return;
+    }
+
+    const offered = await prisma.compensation.findFirst({
+      where: {
+        membershipId: membership.id,
+        targetDate: today,
+        state: 'OFFERED',
+      },
+    });
+
+    if (!offered) {
+      res.status(400).json({ error: 'No compensation offer available today' });
+      return;
+    }
+
+    const updated = await prisma.compensation.update({
+      where: { id: offered.id },
+      data: { state: 'ACTIVE' },
+    });
+
+    res.json({ compensation: updated });
   } catch (err) {
     next(err);
   }

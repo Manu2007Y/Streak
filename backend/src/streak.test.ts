@@ -115,12 +115,14 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
 
   let taskId = '';
   let membershipId = '';
+  let userId = '';
 
   beforeAll(async () => {
-    await agent.post('/auth/signup').send({
+    const signupRes = await agent.post('/auth/signup').send({
       username: `${TEST_PREFIX}_u1`,
       password: 'password123',
     });
+    userId = signupRes.body.user.id;
 
     const taskRes = await agent.post('/tasks').send({
       name: `${TEST_PREFIX} Time`,
@@ -154,9 +156,9 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
 
     // Advance to Wed Dec 23 (Tue Dec 22 had no entry -> should consume 1 leave)
     fakeNow = new Date('2026-12-23T01:00:00.000Z');
-    await closePendingDays(fakeNow);
+    await closePendingDays(fakeNow, userId);
     // Closing twice changes nothing
-    await closePendingDays(fakeNow);
+    await closePendingDays(fakeNow, userId);
 
     const resultsAfterTue = await prisma.dayResult.findMany({
       where: { membershipId },
@@ -169,7 +171,7 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
 
     // Advance to Thu Dec 24 (Wed Dec 23 had no entry & 0 leaves left -> MISSED)
     fakeNow = new Date('2026-12-24T01:00:00.000Z');
-    await closePendingDays(fakeNow);
+    await closePendingDays(fakeNow, userId);
 
     const wedResult = await prisma.dayResult.findUniqueOrThrow({
       where: { membershipId_appDate: { membershipId, appDate: '2026-12-23' } },

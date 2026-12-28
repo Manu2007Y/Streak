@@ -2,7 +2,11 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { addDays, getAppDate, getMondayOfWeek, getNextResetAt } from '../rules/clock.js';
-import { computeDailyStreak, countLeavesUsedInPeriod } from '../rules/streak.js';
+import {
+  computeDailyStreak,
+  countLeavesUsedInPeriod,
+  getCompensationRequiredAmount,
+} from '../rules/streak.js';
 import { closePendingDays } from '../services/dayCloser.js';
 
 const WEEK_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
@@ -14,9 +18,8 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
   router.get('/', async (req, res, next) => {
     try {
       const currentNow = now();
-      await closePendingDays(currentNow);
-
       const userId = req.user!.id;
+      await closePendingDays(currentNow, userId);
       const todayAppDate = getAppDate(currentNow);
       const nextResetAt = getNextResetAt(currentNow).toISOString();
       const mondayDate = getMondayOfWeek(todayAppDate);
@@ -26,6 +29,7 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         include: {
           task: true,
           dayResults: { orderBy: { appDate: 'asc' } },
+          compensations: { orderBy: { missedDate: 'asc' } },
           entries: {
             where: { appDate: todayAppDate },
             orderBy: { createdAt: 'desc' },
@@ -42,7 +46,26 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         );
         const todayMet = todayProgress >= task.dailyMinimum;
 
-        const dailyStreak = computeDailyStreak(m.dayResults, todayMet);
+        const openComp = m.compensations.find(
+          (c) =>
+            c.targetDate === todayAppDate &&
+            (c.state === 'OFFERED' || c.state === 'ACTIVE'),
+        );
+        const compTarget = getCompensationRequiredAmount(task.dailyMinimum);
+        const met3x = openComp ? todayProgress >= compTarget : false;
+
+        const dailyStreak = computeDailyStreak(
+          m.dayResults,
+          todayMet,
+          m.compensations,
+          openComp
+            ? {
+                state: openComp.state,
+                streakBefore: openComp.streakBefore,
+                met3x,
+              }
+            : null,
+        );
         const leavesUsed = countLeavesUsedInPeriod(
           m.dayResults,
           todayAppDate,
@@ -81,6 +104,14 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           todayMet,
           dailyStreak,
           leavesLeft,
+          compensation: openComp
+            ? {
+                state: openComp.state,
+                streakBefore: openComp.streakBefore,
+                targetAmount: compTarget,
+                missedDate: openComp.missedDate,
+              }
+            : null,
           weekDays,
           todayEntries: m.entries.map((e) => ({
             id: e.id,

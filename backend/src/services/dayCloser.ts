@@ -5,6 +5,8 @@ import {
   countLeavesUsedInPeriod,
   downgradeClosedDay,
   evaluateClosedDay,
+  getCompensationRequiredAmount,
+  type CompensationRecord,
   type DayStatus,
 } from '../rules/streak.js';
 
@@ -28,19 +30,21 @@ async function getMembershipTotalsByDate(
 
 /**
  * Idempotently close all unclosed days up to yesterday (`todayAppDate - 1`)
- * for all active memberships. Running this twice changes nothing.
+ * for all active memberships, including compensation offers and resolution.
  */
-export async function closePendingDays(now: Date): Promise<void> {
+export async function closePendingDays(now: Date, userId?: string): Promise<void> {
   const today = getAppDate(now);
   const yesterday = addDays(today, -1);
 
   const memberships = await prisma.membership.findMany({
     where: {
+      ...(userId ? { userId } : {}),
       OR: [{ leaveDate: null }, { leaveDate: { gte: yesterday } }],
     },
     include: {
       task: true,
       dayResults: { orderBy: { appDate: 'asc' } },
+      compensations: { orderBy: { missedDate: 'asc' } },
     },
   });
 
@@ -57,9 +61,16 @@ export async function closePendingDays(now: Date): Promise<void> {
       resultsList.push({ appDate: dr.appDate, result: dr.result });
     }
 
+    const compRecords: CompensationRecord[] = m.compensations.map((c) => ({
+      missedDate: c.missedDate,
+      targetDate: c.targetDate,
+      state: c.state,
+      streakBefore: c.streakBefore,
+    }));
+
     const dates = listDatesInclusive(m.joinDate, lastDateToClose);
-    const missingDates = dates.filter((d) => !existingByDate.has(d));
-    if (missingDates.length === 0) continue;
+    const hasMissingDay = dates.some((d) => !existingByDate.has(d));
+    if (!hasMissingDay) continue;
 
     const totalsByDate = await getMembershipTotalsByDate(m.id, m.task.type);
 
@@ -70,21 +81,91 @@ export async function closePendingDays(now: Date): Promise<void> {
         .filter((r) => r.appDate < date)
         .sort((a, b) => a.appDate.localeCompare(b.appDate));
 
-      const currentStreak = computeDailyStreak(priorResults, false);
-      const leavesUsedInPeriod = countLeavesUsedInPeriod(
-        priorResults,
-        date,
-        m.task.periodWeeks,
-      );
+      const currentStreak = computeDailyStreak(priorResults, false, compRecords);
       const total = totalsByDate.get(date) ?? 0;
 
-      const result = evaluateClosedDay({
-        total,
-        dailyMinimum: m.task.dailyMinimum,
-        currentStreak,
-        leavesUsedInPeriod,
-        leavesPerPeriod: m.task.leavesPerPeriod,
-      });
+      // Check if an open compensation targeted this closing date
+      const openComp = m.compensations.find(
+        (c) => c.targetDate === date && (c.state === 'OFFERED' || c.state === 'ACTIVE'),
+      );
+
+      let result: DayStatus;
+
+      if (openComp) {
+        const required3x = getCompensationRequiredAmount(m.task.dailyMinimum);
+        if (openComp.state === 'ACTIVE' && total >= required3x) {
+          await prisma.compensation.update({
+            where: { id: openComp.id },
+            data: { state: 'SUCCEEDED' },
+          });
+          openComp.state = 'SUCCEEDED';
+          const rec = compRecords.find((r) => r.missedDate === openComp.missedDate);
+          if (rec) rec.state = 'SUCCEEDED';
+          result = 'COMPENSATED';
+        } else {
+          await prisma.compensation.update({
+            where: { id: openComp.id },
+            data: { state: 'FAILED' },
+          });
+          openComp.state = 'FAILED';
+          const rec = compRecords.find((r) => r.missedDate === openComp.missedDate);
+          if (rec) rec.state = 'FAILED';
+
+          const leavesUsedInPeriod = countLeavesUsedInPeriod(
+            priorResults,
+            date,
+            m.task.periodWeeks,
+          );
+          result = evaluateClosedDay({
+            total,
+            dailyMinimum: m.task.dailyMinimum,
+            currentStreak: 0, // previous day was missed
+            leavesUsedInPeriod,
+            leavesPerPeriod: m.task.leavesPerPeriod,
+          });
+        }
+      } else {
+        const leavesUsedInPeriod = countLeavesUsedInPeriod(
+          priorResults,
+          date,
+          m.task.periodWeeks,
+        );
+        result = evaluateClosedDay({
+          total,
+          dailyMinimum: m.task.dailyMinimum,
+          currentStreak,
+          leavesUsedInPeriod,
+          leavesPerPeriod: m.task.leavesPerPeriod,
+        });
+
+        // Offer compensation when a day is MISSED, no leave was left, and streakBefore > 0
+        if (result === 'MISSED' && currentStreak > 0) {
+          const targetDate = addDays(date, 1);
+          const createdComp = await prisma.compensation.upsert({
+            where: {
+              membershipId_missedDate: {
+                membershipId: m.id,
+                missedDate: date,
+              },
+            },
+            update: {},
+            create: {
+              membershipId: m.id,
+              missedDate: date,
+              targetDate,
+              state: 'OFFERED',
+              streakBefore: currentStreak,
+            },
+          });
+          m.compensations.push(createdComp);
+          compRecords.push({
+            missedDate: createdComp.missedDate,
+            targetDate: createdComp.targetDate,
+            state: createdComp.state,
+            streakBefore: createdComp.streakBefore,
+          });
+        }
+      }
 
       await prisma.dayResult.upsert({
         where: {

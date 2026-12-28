@@ -1,4 +1,12 @@
 export type DayStatus = 'COMPLETED' | 'LEAVE' | 'COMPENSATED' | 'MISSED';
+export type CompensationState = 'OFFERED' | 'ACTIVE' | 'SUCCEEDED' | 'FAILED';
+
+export interface CompensationRecord {
+  missedDate: string;
+  targetDate: string;
+  state: CompensationState;
+  streakBefore: number;
+}
 
 const MONDAY_EPOCH_MS = Date.parse('1970-01-05T00:00:00.000Z');
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -13,6 +21,11 @@ export function getLeavePeriodIndex(appDate: string, periodWeeks: number): numbe
   );
   const periodDays = Math.max(1, periodWeeks) * 7;
   return Math.floor(daysSinceMondayEpoch / periodDays);
+}
+
+/** Compensation requires 2x for the missed day + 1x for today (3x total). */
+export function getCompensationRequiredAmount(dailyMinimum: number): number {
+  return dailyMinimum * 3;
 }
 
 export interface EvaluateDayInput {
@@ -67,24 +80,42 @@ export function downgradeClosedDay(input: DowngradeDayInput): DayStatus {
 
 /**
  * Compute current daily streak from chronologically ordered closed day results
- * plus whether today's open day has already met the daily minimum.
+ * plus whether today's open day has already met the daily minimum (or active 3x compensation).
  */
 export function computeDailyStreak(
   orderedResults: { appDate: string; result: DayStatus }[],
   todayCompleted: boolean,
+  compensations: CompensationRecord[] = [],
+  todayOpenComp?: { state: CompensationState; streakBefore: number; met3x: boolean } | null,
 ): number {
+  const succeededByTarget = new Map<string, CompensationRecord>();
+  for (const c of compensations) {
+    if (c.state === 'SUCCEEDED') {
+      succeededByTarget.set(c.targetDate, c);
+    }
+  }
+
   let streak = 0;
   for (const row of orderedResults) {
     if (row.result === 'COMPLETED') {
       streak += 1;
     } else if (row.result === 'COMPENSATED') {
-      streak += 2;
+      const comp = succeededByTarget.get(row.appDate);
+      streak = comp ? comp.streakBefore + 2 : streak + 2;
     } else if (row.result === 'LEAVE') {
       // Leave keeps the streak without adding to it
     } else {
       streak = 0;
     }
   }
+
+  if (todayOpenComp) {
+    if (todayOpenComp.state === 'ACTIVE' && todayOpenComp.met3x) {
+      return todayOpenComp.streakBefore + 2;
+    }
+    return 0;
+  }
+
   return todayCompleted ? streak + 1 : streak;
 }
 

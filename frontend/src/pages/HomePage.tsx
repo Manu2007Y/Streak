@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle2, Flame, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Flame, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '../api/client';
@@ -9,6 +9,7 @@ import { ActivityHeatmap, type HeatmapCellStatus } from '../components/streak/Ac
 import { WeekDots, type WeekDayDot } from '../components/streak/WeekDots';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { StatusPill } from '../components/ui/StatusPill';
 import { INITIAL_LEADERBOARDS } from '../data/mockData';
 import { type EntryItem } from '../types/entries';
 import { formatAmount, formatWeeklyTarget, type TaskSummary } from '../types/tasks';
@@ -16,11 +17,19 @@ import { useResetCountdown } from '../utils/countdown';
 
 type SidebarPeriod = 'weekly' | 'monthly';
 
+interface HomeCompensation {
+  state: 'OFFERED' | 'ACTIVE';
+  streakBefore: number;
+  targetAmount: number;
+  missedDate: string;
+}
+
 interface HomeTaskCard extends TaskSummary {
   todayProgress: number;
   todayMet: boolean;
   dailyStreak: number;
   leavesLeft: number;
+  compensation: HomeCompensation | null;
   weekDays: WeekDayDot[];
   todayEntries: EntryItem[];
 }
@@ -75,6 +84,15 @@ export function HomePage() {
       await loadData();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to delete entry');
+    }
+  };
+
+  const handleActivateCompensation = async (taskId: string) => {
+    try {
+      await apiFetch(`/tasks/${taskId}/compensate`, { method: 'POST' });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to activate compensation');
     }
   };
 
@@ -159,7 +177,115 @@ export function HomePage() {
           ) : (
             <div className="space-y-4">
               {tasks.map((task) => {
+                const comp = task.compensation;
                 const pct = Math.min(100, Math.round((task.todayProgress / task.dailyMinimum) * 100));
+
+                if (comp) {
+                  const compPct = Math.min(
+                    100,
+                    Math.round((task.todayProgress / comp.targetAmount) * 100),
+                  );
+                  const isOffered = comp.state === 'OFFERED';
+
+                  return (
+                    <section
+                      key={task.id}
+                      className="rounded-[var(--radius-card)] border border-[var(--accent-ochre-border)] bg-[var(--accent-ochre-soft)] p-5 sm:p-6 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <Link
+                            to={`/tasks/${task.id}`}
+                            className="text-base font-semibold text-[var(--text-primary)] hover:underline underline-offset-4"
+                          >
+                            {task.name}
+                          </Link>
+                          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                            {task.type} &bull; {formatAmount(task.dailyMinimum, task.type, task.unit)}{' '}
+                            minimum
+                          </p>
+                        </div>
+
+                        <StatusPill
+                          status="compensating"
+                          label={isOffered ? 'Compensation Offered' : 'Compensation Active'}
+                        />
+                      </div>
+
+                      <div className="rounded-[10px] border border-[var(--accent-ochre-border)] bg-[var(--bg-surface)]/60 px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--accent-ochre-text)]">
+                        <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                        <span className="font-medium">
+                          Missed {comp.missedDate} &bull; Streak:{' '}
+                          <span className="font-mono-tabular font-semibold">
+                            {task.dailyStreak} (Was {comp.streakBefore})
+                          </span>
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Target: Compensate 3x (
+                        <span className="font-mono-tabular font-medium text-[var(--text-primary)]">
+                          {formatAmount(comp.targetAmount, task.type, task.unit)}
+                        </span>{' '}
+                        required to restore{' '}
+                        <span className="font-mono-tabular font-medium text-[var(--text-primary)]">
+                          {comp.streakBefore + 2}-day
+                        </span>{' '}
+                        streak)
+                      </p>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div className="flex-1 space-y-2">
+                          <div className="flex items-center justify-between text-xs font-mono-tabular">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {formatAmount(task.todayProgress, task.type, task.unit)} /{' '}
+                              {formatAmount(comp.targetAmount, task.type, task.unit)}{' '}
+                              {task.type === 'DSA' ? 'completed' : 'logged'}
+                            </span>
+                            <span className="text-[var(--text-muted)]">{compPct}%</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                            <motion.div
+                              className="h-full bg-[var(--accent-ochre)] rounded-full"
+                              initial={false}
+                              animate={{ width: `${compPct}%` }}
+                              transition={{
+                                duration: shouldReduceMotion ? 0 : 0.25,
+                                ease: 'easeOut',
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {isOffered ? (
+                          <Button
+                            variant="ochre"
+                            onClick={() => handleActivateCompensation(task.id)}
+                            className="w-full sm:w-auto shrink-0"
+                          >
+                            Compensate (3x)
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ochre"
+                            onClick={() => {
+                              setEditingEntry(null);
+                              setModalTask(task);
+                            }}
+                            className="w-full sm:w-auto shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                            <span>Log 3x Work</span>
+                          </Button>
+                        )}
+                      </div>
+
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Deadline: 05:30 AM IST ({countdown.compact} remaining)
+                      </p>
+                    </section>
+                  );
+                }
 
                 return (
                   <Card key={task.id} className="space-y-4">
