@@ -1,0 +1,81 @@
+# Streak: product requirements
+
+## 1. Purpose
+One friend group logs daily work, keeps streaks and competes. It runs on honesty: no proof, no LeetCode check or API.
+
+## 2. Accounts
+- Login with username and password. Usernames are unique, ignoring case.
+- Admin logs in at a separate `/admin/login` page. The admin can change anything.
+- Public sign-up is open (username and password, creating a normal user account). The admin can also create accounts and reset passwords.
+
+## 3. Tasks
+- One user creates a task. Others join it and get the same rules.
+- Rules are locked after creation. Only the admin can change them.
+- The creator sets: name, type (DSA or time-based), daily minimum and leave allowance.
+- Time-based: the creator chooses minutes or hours. Weekly target is optional, and means at least one day in the week with that much time.
+- DSA: daily minimum in points (for example 2). Weekly target of 1 Optimal Hard question is always on.
+- On re-joining a task after leaving, streaks start fresh, old history is kept, and already-scored question numbers earn no points again.
+
+## 4. Entries
+- DSA: question number, difficulty, status.
+- Points: Easy 1, Medium 2, Hard 3.
+- Status is **Optimal** (earns points) or **Solved** (recorded, 0 points).
+- A question number earns points only once per user per task.
+- Time-based: time spent. Several entries in a day add up.
+- No entries are allowed for dates before the user's join date.
+
+## 5. Days, weeks, months
+- A day runs from 5:30 a.m. to 5:30 a.m. (Asia/Kolkata).
+- A week runs Monday to Sunday. A month is the calendar month. Both change at 5:30 a.m.
+
+## 6. Editing
+- Entries can be edited or deleted at any time, for example to fix a typo.
+- Entries can be added for past days (on or after the join date).
+- After a day closes, changes never repair a streak.
+- If an edit drops a closed day below its minimum, it becomes missed: use a leave from that period if one remains; otherwise break the streak (no compensation for it). Locked results stay unchanged.
+- Late entries count in the totals of a week or month that is still open.
+- To turn an old Solved question into Optimal, log it again today. Points count today.
+
+## 7. Daily streak
+- One streak per user per task.
+- Meeting the daily minimum adds 1.
+- A missed day uses a leave automatically, if one is left.
+- A leave day keeps the streak but does not add to it.
+- No leave is used when the streak is already 0.
+- Allowance is "N leaves per P weeks", with periods starting on Monday. Unused leaves do not carry over.
+
+## 8. Compensation
+- Offered when a day is missed, no leave is left and the streak was above 0.
+- The streak shows 0. The user has until the next 5:30 a.m. to press **Compensate**.
+- Required that day: 2x the daily minimum for the missed day, plus 1x for today (3x in total).
+- Success restores the streak and counts both days: 31 becomes 33.
+- Failure, or two missed days in a row without leave, ends the streak.
+- No limit on how often it is used.
+- The extra work counts in full on leaderboards, on the day it is done.
+- Partial work on the missed day does not reduce the 2x.
+
+## 9. Weekly streak
+- Counted in weeks.
+- A week succeeds when every day is completed, on leave or compensated, **and** the weekly target (if any) is met.
+- A failed week resets it to 0.
+- A user who joins mid-week starts the weekly streak next Monday.
+- If Sunday is missed, the week is decided after the Monday compensation window closes.
+
+## 10. Leaderboards
+- One per task, for its members only. No overall score.
+- Weekly and monthly only. No daily winner.
+- Ranked by points (DSA) or time (time-based). Ties are shared.
+- Results lock when the period ends. Each user's number of wins is shown.
+- No winner if the task has one member or everyone scored 0.
+
+## 11. My Activity
+- View history per task from day one, with date filters.
+- Download as Excel (.xlsx), one sheet per task.
+- DSA columns: date, question number, difficulty, status, points, day status.
+- Time columns: date, time spent, daily minimum, day status.
+- Day status: completed, leave, compensated, missed or in progress.
+- Users download only their own data. The admin can download anyone's.
+- History stays available after leaving a task.
+
+## Out of scope for version 1
+Multiple groups, overall scores, proof uploads, LeetCode integration, notifications, mobile app.
