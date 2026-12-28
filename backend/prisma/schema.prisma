@@ -48,6 +48,11 @@ enum CompensationState {
   FAILED
 }
 
+enum PeriodType {
+  WEEKLY
+  MONTHLY
+}
+
 model User {
   id            String       @id @default(cuid())
   username      String
@@ -76,9 +81,9 @@ model Session {
 }
 
 model Task {
-  id              String       @id @default(cuid())
+  id              String         @id @default(cuid())
   creatorId       String
-  creator         User         @relation("TaskCreator", fields: [creatorId], references: [id])
+  creator         User           @relation("TaskCreator", fields: [creatorId], references: [id])
   name            String
   type            TaskType
   unit            TaskUnit
@@ -86,9 +91,10 @@ model Task {
   weeklyTarget    Int?
   leavesPerPeriod Int
   periodWeeks     Int
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
   memberships     Membership[]
+  periodResults   PeriodResult[]
 
   @@map("tasks")
 }
@@ -137,6 +143,21 @@ model Compensation {
   @@unique([membershipId, missedDate])
   @@index([membershipId, targetDate])
   @@map("compensations")
+}
+
+model PeriodResult {
+  id         String     @id @default(cuid())
+  taskId     String
+  task       Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  periodType PeriodType
+  periodKey  String
+  totals     Json
+  winnerIds  Json
+  lockedAt   DateTime   @default(now())
+  createdAt  DateTime   @default(now())
+
+  @@unique([taskId, periodType, periodKey])
+  @@map("period_results")
 }
 
 model Entry {

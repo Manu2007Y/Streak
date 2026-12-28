@@ -7,6 +7,7 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { createEntriesRouter } from './routes/entries.js';
 import { createHomeRouter } from './routes/home.js';
+import { createLeaderboardsRouter } from './routes/leaderboards.js';
 import { createTasksRouter } from './routes/tasks.js';
 
 export interface AppOptions {
@@ -40,6 +41,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/tasks', createTasksRouter(options.now));
   app.use('/entries', createEntriesRouter(options.now));
   app.use('/home', createHomeRouter(options.now));
+  app.use('/leaderboards', createLeaderboardsRouter(options.now));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error(err);

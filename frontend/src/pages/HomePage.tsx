@@ -10,7 +10,6 @@ import { WeekDots, type WeekDayDot } from '../components/streak/WeekDots';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { StatusPill } from '../components/ui/StatusPill';
-import { INITIAL_LEADERBOARDS } from '../data/mockData';
 import { type EntryItem } from '../types/entries';
 import { formatAmount, formatWeeklyTarget, type TaskSummary } from '../types/tasks';
 import { useResetCountdown } from '../utils/countdown';
@@ -44,6 +43,21 @@ interface HomeResponse {
   scoredQuestionsByTask: Record<string, number[]>;
 }
 
+interface SidebarLeaderboardRow {
+  userId: string;
+  username: string;
+  score: number;
+  wins: number;
+}
+
+interface SidebarLeaderboardData {
+  taskName: string;
+  taskType: 'DSA' | 'TIME';
+  taskUnit: 'POINTS' | 'MINUTES' | 'HOURS';
+  weekly: SidebarLeaderboardRow[];
+  monthly: SidebarLeaderboardRow[];
+}
+
 export function HomePage() {
   const shouldReduceMotion = useReducedMotion();
   const { user } = useAuth();
@@ -53,6 +67,7 @@ export function HomePage() {
   const [heatmap, setHeatmap] = useState<{ date: string; status: HeatmapCellStatus }[]>([]);
   const [todayAppDate, setTodayAppDate] = useState('');
   const [scoredByTask, setScoredByTask] = useState<Record<string, number[]>>({});
+  const [sidebarBoard, setSidebarBoard] = useState<SidebarLeaderboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,6 +83,23 @@ export function HomePage() {
       setHeatmap(res.heatmap);
       setTodayAppDate(res.todayAppDate);
       setScoredByTask(res.scoredQuestionsByTask);
+
+      if (res.tasks.length > 0) {
+        const lb = await apiFetch<{
+          task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+          weekly: SidebarLeaderboardRow[];
+          monthly: SidebarLeaderboardRow[];
+        }>(`/leaderboards/${res.tasks[0].id}`);
+        setSidebarBoard({
+          taskName: lb.task.name,
+          taskType: lb.task.type,
+          taskUnit: lb.task.unit,
+          weekly: lb.weekly,
+          monthly: lb.monthly,
+        });
+      } else {
+        setSidebarBoard(null);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load home data');
     } finally {
@@ -99,9 +131,11 @@ export function HomePage() {
   };
 
   const bestStreak = tasks.reduce((max, t) => Math.max(max, t.dailyStreak), 0);
-  const leaderboardBoard = INITIAL_LEADERBOARDS[0];
-  const leaderboardRows =
-    sidebarPeriod === 'weekly' ? leaderboardBoard.weekly : leaderboardBoard.monthly;
+  const leaderboardRows = sidebarBoard
+    ? sidebarPeriod === 'weekly'
+      ? sidebarBoard.weekly
+      : sidebarBoard.monthly
+    : [];
 
   return (
     <div className="space-y-6">
@@ -523,38 +557,46 @@ export function HomePage() {
             </div>
 
             <div className="space-y-2.5">
-              {leaderboardRows.map((row, idx) => (
-                <div key={row.userId} className="flex items-center justify-between gap-3 py-1.5">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-4 text-xs font-mono-tabular text-[var(--text-muted)] shrink-0">
-                      {idx + 1}
-                    </span>
-                    <div className="w-7 h-7 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-semibold shrink-0">
-                      {row.initials}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-[var(--text-primary)] truncate">
-                        {row.username}
-                      </p>
-                      {row.wins > 0 && (
-                        <p className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                          <TrendingUp
-                            className="w-3 h-3 text-[var(--accent-jade-text)]"
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                          <span>
-                            {row.wins} {row.wins === 1 ? 'win' : 'wins'}
-                          </span>
+              {leaderboardRows.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-3">
+                  Join a task to see standings.
+                </p>
+              ) : (
+                leaderboardRows.map((row, idx) => (
+                  <div key={row.userId} className="flex items-center justify-between gap-3 py-1.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-4 text-xs font-mono-tabular text-[var(--text-muted)] shrink-0">
+                        {idx + 1}
+                      </span>
+                      <div className="w-7 h-7 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-semibold shrink-0">
+                        {row.username.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-[var(--text-primary)] truncate">
+                          {row.username} {row.userId === user?.id ? '(You)' : ''}
                         </p>
-                      )}
+                        {row.wins > 0 && (
+                          <p className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                            <TrendingUp
+                              className="w-3 h-3 text-[var(--accent-jade-text)]"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {row.wins} {row.wins === 1 ? 'win' : 'wins'}
+                            </span>
+                          </p>
+                        )}
+                      </div>
                     </div>
+                    <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)] shrink-0">
+                      {sidebarBoard
+                        ? formatAmount(row.score, sidebarBoard.taskType, sidebarBoard.taskUnit)
+                        : row.score}
+                    </p>
                   </div>
-                  <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)] shrink-0">
-                    {row.score} {leaderboardBoard.unitLabel}
-                  </p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </Card>
 
