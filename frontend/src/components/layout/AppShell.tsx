@@ -61,7 +61,7 @@ export function AppShell({
             className="flex items-center gap-2 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--accent-jade)] rounded-lg"
           >
             <Flame
-              className="w-5 h-5 text-[var(--accent-jade)] fill-[var(--accent-jade)]"
+              className="w-5 h-5 text-[#F97316] fill-[#F97316]"
               strokeWidth={1.75}
               aria-hidden="true"
             />

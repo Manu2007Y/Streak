@@ -57,7 +57,7 @@ export function LoginPage({ mode }: LoginPageProps) {
       <div className="flex items-center justify-between max-w-sm w-full mx-auto">
         <div className="flex items-center gap-2">
           <Flame
-            className="w-5 h-5 text-[var(--accent-jade)] fill-[var(--accent-jade)]"
+            className="w-5 h-5 text-[#F97316] fill-[#F97316]"
             strokeWidth={1.75}
             aria-hidden="true"
           />
