@@ -1,7 +1,7 @@
 import { motion, type HTMLMotionProps } from 'framer-motion';
 import { type ReactNode } from 'react';
 
-type ButtonVariant = 'primary' | 'outline' | 'ochre' | 'ghost';
+type ButtonVariant = 'primary' | 'outline' | 'ochre' | 'danger' | 'ghost';
 
 interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
   variant?: ButtonVariant;
@@ -16,6 +16,8 @@ const variantClasses: Record<ButtonVariant, string> = {
     'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]',
   ochre:
     'bg-[var(--accent-ochre)] text-white hover:bg-[var(--accent-ochre-hover)] border border-transparent',
+  danger:
+    'bg-[var(--accent-danger)] text-white hover:brightness-110 border border-transparent',
   ghost:
     'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] border border-transparent',
 };

@@ -15,7 +15,7 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 - Time-based: the creator chooses minutes or hours. No weekly target.
 - Number-based: the creator sets a daily minimum number (count) and leave allowance. No weekly target.
 - DSA: daily minimum in points (for example 2). Weekly target of 1 Optimal Hard question is always on.
-- On re-joining a task after leaving, streaks start fresh, old history is kept, and already-scored question numbers earn no points again.
+- On re-joining a task on the same day or the next day after leaving, streaks and activity continue. If one or more days were missed in between, streaks start fresh while old history is kept and already-scored question numbers earn no points again.
 
 ## 4. Entries
 - DSA: question number, difficulty, status, optional notes, optional image.

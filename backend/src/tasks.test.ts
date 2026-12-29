@@ -4,10 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { prisma } from './db.js';
 
-const app = createApp();
 const TEST_PREFIX = `test_p2_${Date.now()}`;
 
 describe('Phase 2: Tasks', () => {
+  let fakeNow = new Date('2026-12-20T01:00:00.000Z');
+  const app = createApp({ now: () => fakeNow });
+
   const user1Agent = request.agent(app);
   const user2Agent = request.agent(app);
 
@@ -37,7 +39,7 @@ describe('Phase 2: Tasks', () => {
     expect(res.status).toBe(401);
   });
 
-  it('creates DSA and Time tasks, lets a second user join with identical rules, and locks rules', async () => {
+  it('creates DSA, Time, and Number tasks, lets a second user join with identical rules, and locks rules', async () => {
     // User 1 creates a DSA task
     const dsaRes = await user1Agent.post('/tasks').send({
       name: `${TEST_PREFIX} DSA`,
@@ -110,12 +112,18 @@ describe('Phase 2: Tasks', () => {
     const putRes = await user1Agent.put(`/tasks/${dsaId}`).send({ dailyMinimum: 1 });
     expect(putRes.status).toBe(403);
 
-    // User 2 leaves and re-joins -> preserves old membership row and creates new active row
-    const leaveRes = await user2Agent.post(`/tasks/${dsaId}/leave`);
-    expect(leaveRes.status).toBe(200);
+    // User 2 leaves on Dec 20 and re-joins the same day -> continues existing membership & streak
+    await user2Agent.post(`/tasks/${dsaId}/leave`);
+    const sameDayRejoin = await user2Agent.post(`/tasks/${dsaId}/join`);
+    expect(sameDayRejoin.status).toBe(201);
+    expect(sameDayRejoin.body.continued).toBe(true);
 
-    const rejoinRes = await user2Agent.post(`/tasks/${dsaId}/join`);
-    expect(rejoinRes.status).toBe(201);
+    // User 2 leaves on Dec 20 and re-joins on Dec 23 (missed Dec 21 & 22) -> starts fresh membership
+    await user2Agent.post(`/tasks/${dsaId}/leave`);
+    fakeNow = new Date('2026-12-23T01:00:00.000Z');
+    const laterRejoin = await user2Agent.post(`/tasks/${dsaId}/join`);
+    expect(laterRejoin.status).toBe(201);
+    expect(laterRejoin.body.continued).toBe(false);
 
     const u2 = await prisma.user.findUnique({
       where: { usernameLower: `${TEST_PREFIX}_u2`.toLowerCase() },
@@ -125,7 +133,7 @@ describe('Phase 2: Tasks', () => {
       orderBy: { createdAt: 'asc' },
     });
     expect(memberships).toHaveLength(2);
-    expect(memberships[0].leaveDate).not.toBeNull();
+    expect(memberships[0].leaveDate).toBe('2026-12-20');
     expect(memberships[1].leaveDate).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
-import { getAppDate } from '../rules/clock.js';
+import { addDays, getAppDate } from '../rules/clock.js';
 import { closePendingDays } from '../services/dayCloser.js';
 
 const createTaskSchema = z.object({
@@ -213,6 +213,34 @@ tasksRouter.post('/:id/join', async (req, res, next) => {
     }
 
     const joinDate = getAppDate(now());
+
+    // Check the most recent previous membership for this user & task
+    const lastMembership = await prisma.membership.findFirst({
+      where: { userId, taskId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // If re-joining on the same day or the very next day, continue the existing membership & streak
+    if (
+      lastMembership?.leaveDate &&
+      joinDate <= addDays(lastMembership.leaveDate, 1)
+    ) {
+      const reactivated = await prisma.membership.update({
+        where: { id: lastMembership.id },
+        data: { leaveDate: null },
+      });
+
+      res.status(201).json({
+        continued: true,
+        membership: {
+          id: reactivated.id,
+          taskId: reactivated.taskId,
+          joinDate: reactivated.joinDate,
+        },
+      });
+      return;
+    }
+
     const membership = await prisma.membership.create({
       data: {
         userId,
@@ -222,6 +250,7 @@ tasksRouter.post('/:id/join', async (req, res, next) => {
     });
 
     res.status(201).json({
+      continued: false,
       membership: {
         id: membership.id,
         taskId: membership.taskId,

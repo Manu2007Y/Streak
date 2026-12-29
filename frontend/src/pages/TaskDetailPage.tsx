@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { formatAmount, formatWeeklyTarget, type TaskDetail } from '../types/tasks';
 
 export function TaskDetailPage() {
@@ -12,6 +13,7 @@ export function TaskDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const loadTask = async () => {
     if (!id) return;
@@ -98,7 +100,13 @@ export function TaskDetailPage() {
           <Button
             variant={task.isMember ? 'outline' : 'primary'}
             disabled={busy}
-            onClick={handleToggleMembership}
+            onClick={() => {
+              if (task.isMember) {
+                setConfirmLeave(true);
+              } else {
+                void handleToggleMembership();
+              }
+            }}
           >
             {busy ? 'Updating...' : task.isMember ? 'Leave Task' : 'Join Task'}
           </Button>
@@ -148,6 +156,20 @@ export function TaskDetailPage() {
           ))}
         </div>
       </Card>
+
+      {confirmLeave && (
+        <ConfirmModal
+          title={`Leave "${task.name}"?`}
+          description="Your past activity is kept. Re-joining on the same day or the next day continues your streak."
+          confirmLabel="Leave Task"
+          busy={busy}
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={() => {
+            setConfirmLeave(false);
+            void handleToggleMembership();
+          }}
+        />
+      )}
     </div>
   );
 }

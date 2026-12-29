@@ -11,10 +11,11 @@ import {
   Sun,
   User,
 } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { type AuthUser } from '../../auth/AuthContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { useResetCountdown } from '../../utils/countdown';
+import { ConfirmModal } from '../ui/ConfirmModal';
 
 export type NavTab = 'home' | 'tasks' | 'leaderboard' | 'activity' | 'admin' | 'profile';
 
@@ -38,6 +39,7 @@ export function AppShell({
   const { theme, toggleTheme } = useTheme();
   const shouldReduceMotion = useReducedMotion();
   const countdown = useResetCountdown();
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const desktopTabs: { id: NavTab; label: string }[] = [
     { id: 'home', label: 'Home' },
@@ -126,7 +128,7 @@ export function AppShell({
 
             <button
               type="button"
-              onClick={onLogout}
+              onClick={() => setConfirmLogout(true)}
               aria-label="Sign out"
               title="Sign out"
               className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
@@ -173,7 +175,7 @@ export function AppShell({
 
           <button
             type="button"
-            onClick={onLogout}
+            onClick={() => setConfirmLogout(true)}
             aria-label="Sign out"
             className="inline-flex items-center justify-center w-11 h-11 -mr-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
           >
@@ -264,6 +266,19 @@ export function AppShell({
           </button>
         </div>
       </nav>
+
+      {confirmLogout && (
+        <ConfirmModal
+          title="Log out?"
+          description="You will need to sign in again with your username and password."
+          confirmLabel="Log out"
+          onCancel={() => setConfirmLogout(false)}
+          onConfirm={() => {
+            setConfirmLogout(false);
+            onLogout();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Skeleton } from '../components/ui/Skeleton';
 import {
   formatAmount,
@@ -24,6 +25,7 @@ export function TasksPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [leaveTarget, setLeaveTarget] = useState<TaskSummary | null>(null);
 
   // Create modal state
   const [showCreate, setShowCreate] = useState(false);
@@ -253,7 +255,7 @@ export function TasksPage() {
                     <Button
                       variant="outline"
                       disabled={busy}
-                      onClick={() => handleLeave(task.id)}
+                      onClick={() => setLeaveTarget(task)}
                     >
                       {busy ? 'Leaving...' : 'Leave'}
                     </Button>
@@ -474,6 +476,21 @@ export function TasksPage() {
             </form>
           </Card>
         </div>
+      )}
+
+      {leaveTarget && (
+        <ConfirmModal
+          title={`Leave "${leaveTarget.name}"?`}
+          description="Your past activity is kept. Re-joining on the same day or the next day continues your streak."
+          confirmLabel="Leave Task"
+          busy={busyTaskId === leaveTarget.id}
+          onCancel={() => setLeaveTarget(null)}
+          onConfirm={() => {
+            const id = leaveTarget.id;
+            setLeaveTarget(null);
+            void handleLeave(id);
+          }}
+        />
       )}
     </div>
   );
