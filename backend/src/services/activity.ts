@@ -248,7 +248,7 @@ export function buildActivityHtmlReport(params: {
                 : task.type === 'NUMBER'
                   ? `<tr>
                       <th>Date</th>
-                      <th class="num">Amount</th>
+                      <th class="num">Count</th>
                       <th class="num">Daily Minimum</th>
                       <th>Day Status</th>
                     </tr>`

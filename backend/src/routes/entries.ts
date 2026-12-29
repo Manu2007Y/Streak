@@ -27,6 +27,8 @@ const createEntrySchema = z.object({
   notes: notesSchema,
   imageData: imageDataSchema,
   amount: z.number().positive().max(100000).optional(),
+  hours: z.number().int().min(0).max(24).optional(),
+  minutes: z.number().int().min(0).max(1440).optional(),
 });
 
 const updateEntrySchema = z.object({
@@ -37,6 +39,8 @@ const updateEntrySchema = z.object({
   notes: notesSchema,
   imageData: imageDataSchema,
   amount: z.number().positive().max(100000).optional(),
+  hours: z.number().int().min(0).max(24).optional(),
+  minutes: z.number().int().min(0).max(1440).optional(),
 });
 
 async function recomputeQuestionPoints(
@@ -268,15 +272,18 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
       }
 
       // TIME task
-      if (data.amount == null || data.amount <= 0) {
+      let minutes: number;
+      if (data.hours != null || data.minutes != null) {
+        minutes = (data.hours ?? 0) * 60 + (data.minutes ?? 0);
+      } else if (data.amount != null && data.amount > 0) {
+        minutes = task.unit === 'HOURS' ? Math.round(data.amount * 60) : Math.round(data.amount);
+      } else {
         res.status(400).json({ error: 'Time amount is required' });
         return;
       }
 
-      const minutes =
-        task.unit === 'HOURS' ? Math.round(data.amount * 60) : Math.round(data.amount);
-      if (minutes < 1) {
-        res.status(400).json({ error: 'Time must be at least 1 minute' });
+      if (minutes < 1 || minutes > 1440) {
+        res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
         return;
       }
 
@@ -447,15 +454,18 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
       }
 
       // TIME task
-      const nextMinutes =
-        parsed.data.amount != null
-          ? task.unit === 'HOURS'
+      let nextMinutes = existing.minutes;
+      if (parsed.data.hours != null || parsed.data.minutes != null) {
+        nextMinutes = (parsed.data.hours ?? 0) * 60 + (parsed.data.minutes ?? 0);
+      } else if (parsed.data.amount != null) {
+        nextMinutes =
+          task.unit === 'HOURS'
             ? Math.round(parsed.data.amount * 60)
-            : Math.round(parsed.data.amount)
-          : existing.minutes;
+            : Math.round(parsed.data.amount);
+      }
 
-      if (!nextMinutes || nextMinutes < 1) {
-        res.status(400).json({ error: 'Time must be at least 1 minute' });
+      if (!nextMinutes || nextMinutes < 1 || nextMinutes > 1440) {
+        res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
         return;
       }
 

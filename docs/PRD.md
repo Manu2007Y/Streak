@@ -75,7 +75,7 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 - Download as a standalone HTML report (.html), one table section per task.
 - DSA columns: date, question number, difficulty, status, notes, image, points, day status.
 - Time columns: date, time spent, daily minimum, day status.
-- Number columns: date, amount, daily minimum, day status.
+- Number columns: date, count, daily minimum, day status.
 - Day status: completed, leave, compensated, missed or in progress.
 - Users download only their own data. The admin can download anyone's.
 - History stays available after leaving a task.

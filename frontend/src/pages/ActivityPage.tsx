@@ -266,7 +266,7 @@ export function ActivityPage() {
                     </>
                   ) : activeTaskActivity.task.type === 'NUMBER' ? (
                     <>
-                      <th className="py-3.5 px-4 font-medium">Amount</th>
+                      <th className="py-3.5 px-4 font-medium">Count</th>
                       <th className="py-3.5 px-4 font-medium">Daily Minimum</th>
                     </>
                   ) : (

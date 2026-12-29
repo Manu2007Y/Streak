@@ -84,16 +84,20 @@ export function LogEntryModal({
   const [notes, setNotes] = useState(initialEntry?.notes ?? '');
   const [imageData, setImageData] = useState<string | null>(initialEntry?.imageData ?? null);
 
-  const initialAmount = isNumber
-    ? initialEntry?.count != null
-      ? String(initialEntry.count)
-      : ''
-    : initialEntry?.minutes != null
-      ? task.unit === 'HOURS'
-        ? String(Number((initialEntry.minutes / 60).toFixed(2)))
-        : String(initialEntry.minutes)
-      : '';
-  const [amount, setAmount] = useState(initialAmount);
+  const initialCount =
+    isNumber && initialEntry?.count != null ? String(initialEntry.count) : '';
+  const [amount, setAmount] = useState(initialCount);
+
+  const [hours, setHours] = useState(
+    !isDsa && !isNumber && initialEntry?.minutes != null
+      ? String(Math.floor(initialEntry.minutes / 60))
+      : '',
+  );
+  const [minutes, setMinutes] = useState(
+    !isDsa && !isNumber && initialEntry?.minutes != null
+      ? String(initialEntry.minutes % 60)
+      : '',
+  );
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -129,6 +133,15 @@ export function LogEntryModal({
     setSubmitting(true);
 
     try {
+      const parsedHours = hours.trim() === '' ? 0 : Number(hours);
+      const parsedMinutes = minutes.trim() === '' ? 0 : Number(minutes);
+
+      if (!isDsa && !isNumber && parsedHours * 60 + parsedMinutes < 1) {
+        setError('Please enter at least 1 minute.');
+        setSubmitting(false);
+        return;
+      }
+
       const payload = isDsa
         ? {
             ...(isEdit ? {} : { taskId: task.id }),
@@ -139,11 +152,18 @@ export function LogEntryModal({
             notes: notes.trim() ? notes.trim() : null,
             imageData: imageData ?? null,
           }
-        : {
-            ...(isEdit ? {} : { taskId: task.id }),
-            appDate,
-            amount: Number(amount),
-          };
+        : isNumber
+          ? {
+              ...(isEdit ? {} : { taskId: task.id }),
+              appDate,
+              amount: Number(amount),
+            }
+          : {
+              ...(isEdit ? {} : { taskId: task.id }),
+              appDate,
+              hours: parsedHours,
+              minutes: parsedMinutes,
+            };
 
       if (isEdit && initialEntry) {
         await apiFetch(`/entries/${initialEntry.id}`, {
@@ -344,7 +364,7 @@ export function LogEntryModal({
                 htmlFor="number-amount"
                 className="block text-xs font-medium text-[var(--text-secondary)]"
               >
-                Amount (count)
+                Count
               </label>
               <input
                 id="number-amount"
@@ -362,25 +382,53 @@ export function LogEntryModal({
             </div>
           ) : (
             <div className="space-y-1.5">
-              <label
-                htmlFor="time-amount"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Time spent ({task.unit === 'HOURS' ? 'hours' : 'minutes'})
-              </label>
-              <input
-                id="time-amount"
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min={0.1}
-                required
-                autoFocus
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder={task.unit === 'HOURS' ? 'e.g. 1.5' : 'e.g. 45'}
-                className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
-              />
+              <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                Time spent
+              </span>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="time-hours"
+                    className="block text-[11px] text-[var(--text-muted)]"
+                  >
+                    Hours
+                  </label>
+                  <input
+                    id="time-hours"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={hours}
+                    onChange={(e) => setHours(e.target.value)}
+                    placeholder="0"
+                    className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="time-minutes"
+                    className="block text-[11px] text-[var(--text-muted)]"
+                  >
+                    Minutes
+                  </label>
+                  <input
+                    id="time-minutes"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={59}
+                    step={1}
+                    autoFocus
+                    value={minutes}
+                    onChange={(e) => setMinutes(e.target.value)}
+                    placeholder="30"
+                    className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
+                  />
+                </div>
+              </div>
             </div>
           )}
 

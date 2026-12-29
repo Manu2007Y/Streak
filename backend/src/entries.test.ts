@@ -188,5 +188,14 @@ describe('Phase 3: Entries API', () => {
     });
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.entry.minutes).toBe(30);
+
+    // Log using hours + minutes directly (1 hour 30 min -> 90 min)
+    const hmRes = await user1Agent.post('/entries').send({
+      taskId: timeTaskId,
+      hours: 1,
+      minutes: 30,
+    });
+    expect(hmRes.status).toBe(201);
+    expect(hmRes.body.entry.minutes).toBe(90);
   });
 });
