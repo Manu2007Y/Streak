@@ -106,11 +106,10 @@ describe('Phase 2: Tasks', () => {
     expect(detailRes.body.task.isMember).toBe(true);
     expect(detailRes.body.task.members).toHaveLength(2);
 
-    // Neither user can modify task rules
-    const patchRes = await user2Agent.patch(`/tasks/${dsaId}`).send({ dailyMinimum: 1 });
-    expect(patchRes.status).toBe(403);
-    const putRes = await user1Agent.put(`/tasks/${dsaId}`).send({ dailyMinimum: 1 });
-    expect(putRes.status).toBe(403);
+    // Any user can edit task settings
+    const patchRes = await user2Agent.patch(`/tasks/${dsaId}`).send({ dailyMinimum: 3 });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.task.dailyMinimum).toBe(3);
 
     // User 2 leaves on Dec 20 and re-joins the same day -> continues existing membership & streak
     await user2Agent.post(`/tasks/${dsaId}/leave`);
@@ -135,5 +134,10 @@ describe('Phase 2: Tasks', () => {
     expect(memberships).toHaveLength(2);
     expect(memberships[0].leaveDate).toBe('2026-12-20');
     expect(memberships[1].leaveDate).toBeNull();
+
+    // Any user can delete a task
+    const delRes = await user2Agent.delete(`/tasks/${numRes.body.task.id}`);
+    expect(delRes.status).toBe(200);
+    expect((await user1Agent.get(`/tasks/${numRes.body.task.id}`)).status).toBe(404);
   });
 });

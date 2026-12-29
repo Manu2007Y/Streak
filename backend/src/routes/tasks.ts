@@ -14,6 +14,14 @@ const createTaskSchema = z.object({
   periodWeeks: z.number().int().min(1).max(12),
 });
 
+const updateTaskSchema = z.object({
+  name: z.string().trim().min(2, 'Task name must be at least 2 characters').max(60).optional(),
+  unit: z.enum(['POINTS', 'MINUTES', 'HOURS', 'COUNT']).optional(),
+  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(100000).optional(),
+  leavesPerPeriod: z.number().int().min(0).max(14).optional(),
+  periodWeeks: z.number().int().min(1).max(12).optional(),
+});
+
 export function createTasksRouter(now: () => Date = () => new Date()) {
   const tasksRouter = Router();
 
@@ -328,12 +336,75 @@ tasksRouter.post('/:id/compensate', async (req, res, next) => {
   }
 });
 
-tasksRouter.patch('/:id', (_req, res) => {
-  res.status(403).json({ error: 'Task rules are locked after creation. Only an admin can change them.' });
+tasksRouter.patch('/:id', async (req, res, next) => {
+  try {
+    const taskId = String(req.params.id);
+    const parsed = updateTaskSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid task update' });
+      return;
+    }
+
+    const existing = await prisma.task.findUnique({ where: { id: taskId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    const nextUnit =
+      existing.type === 'TIME' && parsed.data.unit
+        ? parsed.data.unit === 'HOURS'
+          ? 'HOURS'
+          : 'MINUTES'
+        : existing.unit;
+
+    const nextDailyMinimum =
+      parsed.data.dailyMinimum != null
+        ? nextUnit === 'HOURS'
+          ? Math.round(parsed.data.dailyMinimum * 60)
+          : Math.round(parsed.data.dailyMinimum)
+        : existing.dailyMinimum;
+
+    if (nextDailyMinimum < 1) {
+      res.status(400).json({ error: 'Daily minimum must be at least 1' });
+      return;
+    }
+
+    const updated = await prisma.task.update({
+      where: { id: taskId },
+      data: {
+        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+        ...(existing.type === 'TIME' ? { unit: nextUnit } : {}),
+        dailyMinimum: nextDailyMinimum,
+        ...(parsed.data.leavesPerPeriod !== undefined
+          ? { leavesPerPeriod: parsed.data.leavesPerPeriod }
+          : {}),
+        ...(parsed.data.periodWeeks !== undefined
+          ? { periodWeeks: parsed.data.periodWeeks }
+          : {}),
+      },
+    });
+
+    res.json({ task: updated });
+  } catch (err) {
+    next(err);
+  }
 });
 
-tasksRouter.put('/:id', (_req, res) => {
-  res.status(403).json({ error: 'Task rules are locked after creation. Only an admin can change them.' });
+tasksRouter.delete('/:id', async (req, res, next) => {
+  try {
+    const taskId = String(req.params.id);
+    const existing = await prisma.task.findUnique({ where: { id: taskId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    await prisma.task.delete({ where: { id: taskId } });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
 });
 
   return tasksRouter;

@@ -2,7 +2,9 @@ import {
   AlertCircle,
   CheckCircle2,
   Lock,
+  Pencil,
   Plus,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -26,8 +28,10 @@ export function TasksPage() {
   const [error, setError] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [leaveTarget, setLeaveTarget] = useState<TaskSummary | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaskSummary | null>(null);
+  const [editingTask, setEditingTask] = useState<TaskSummary | null>(null);
 
-  // Create modal state
+  // Create / Edit modal state
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState<TaskType>('DSA');
@@ -80,6 +84,47 @@ export function TasksPage() {
     }
   };
 
+  const openCreateModal = () => {
+    setEditingTask(null);
+    setCreateError(null);
+    setName('');
+    setType('DSA');
+    setTimeUnit('MINUTES');
+    setDailyMinimum('2');
+    setLeavesPerPeriod('2');
+    setPeriodWeeks('4');
+    setShowCreate(true);
+  };
+
+  const openEditModal = (task: TaskSummary) => {
+    setEditingTask(task);
+    setCreateError(null);
+    setName(task.name);
+    setType(task.type);
+    setTimeUnit(task.unit === 'HOURS' ? 'HOURS' : 'MINUTES');
+    setDailyMinimum(
+      task.type === 'TIME' && task.unit === 'HOURS'
+        ? String(Number((task.dailyMinimum / 60).toFixed(2)))
+        : String(task.dailyMinimum),
+    );
+    setLeavesPerPeriod(String(task.leavesPerPeriod));
+    setPeriodWeeks(String(task.periodWeeks));
+    setShowCreate(true);
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    setError(null);
+    setBusyTaskId(taskId);
+    try {
+      await apiFetch(`/tasks/${taskId}`, { method: 'DELETE' });
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not delete task');
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
+
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     setCreateError(null);
@@ -92,23 +137,40 @@ export function TasksPage() {
     try {
       const unit =
         type === 'DSA' ? 'POINTS' : type === 'NUMBER' ? 'COUNT' : timeUnit;
-      const res = await apiFetch<{ task: TaskSummary }>('/tasks', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          type,
-          unit,
-          dailyMinimum: minNum,
-          leavesPerPeriod: leavesNum,
-          periodWeeks: weeksNum,
-        }),
-      });
-      setTasks((prev) => [...prev, res.task]);
-      setShowCreate(false);
-      setName('');
-      setDailyMinimum('2');
+
+      if (editingTask) {
+        await apiFetch(`/tasks/${editingTask.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name,
+            unit,
+            dailyMinimum: minNum,
+            leavesPerPeriod: leavesNum,
+            periodWeeks: weeksNum,
+          }),
+        });
+        setShowCreate(false);
+        setEditingTask(null);
+        await loadTasks();
+      } else {
+        const res = await apiFetch<{ task: TaskSummary }>('/tasks', {
+          method: 'POST',
+          body: JSON.stringify({
+            name,
+            type,
+            unit,
+            dailyMinimum: minNum,
+            leavesPerPeriod: leavesNum,
+            periodWeeks: weeksNum,
+          }),
+        });
+        setTasks((prev) => [...prev, res.task]);
+        setShowCreate(false);
+        setName('');
+        setDailyMinimum('2');
+      }
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : 'Failed to create task');
+      setCreateError(err instanceof ApiError ? err.message : 'Failed to save task');
     } finally {
       setCreating(false);
     }
@@ -134,13 +196,7 @@ export function TasksPage() {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          onClick={() => {
-            setCreateError(null);
-            setShowCreate(true);
-          }}
-        >
+        <Button variant="primary" onClick={openCreateModal}>
           <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Create Task</span>
         </Button>
@@ -177,7 +233,7 @@ export function TasksPage() {
             Create the first task for your friend group to start tracking streaks.
           </p>
           <div className="pt-1">
-            <Button variant="primary" onClick={() => setShowCreate(true)}>
+            <Button variant="primary" onClick={openCreateModal}>
               <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Create Task</span>
             </Button>
@@ -251,23 +307,42 @@ export function TasksPage() {
                     </span>
                   </Link>
 
-                  {task.isMember ? (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => setLeaveTarget(task)}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label={`Edit ${task.name}`}
+                      onClick={() => openEditModal(task)}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                     >
-                      {busy ? 'Leaving...' : 'Leave'}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() => handleJoin(task.id)}
+                      <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${task.name}`}
+                      onClick={() => setDeleteTarget(task)}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text-secondary)] hover:text-[var(--accent-danger)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                     >
-                      {busy ? 'Joining...' : 'Join'}
-                    </Button>
-                  )}
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+
+                    {task.isMember ? (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setLeaveTarget(task)}
+                      >
+                        {busy ? 'Leaving...' : 'Leave'}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() => handleJoin(task.id)}
+                      >
+                        {busy ? 'Joining...' : 'Join'}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </Card>
             );
@@ -286,11 +361,14 @@ export function TasksPage() {
           <Card className="w-full sm:max-w-lg rounded-b-none sm:rounded-[var(--radius-card)] max-h-[90vh] overflow-y-auto space-y-5">
             <div className="flex items-center justify-between">
               <h2 id="create-task-title" className="text-lg font-bold tracking-tight">
-                Create Task
+                {editingTask ? 'Edit Task' : 'Create Task'}
               </h2>
               <button
                 type="button"
-                onClick={() => setShowCreate(false)}
+                onClick={() => {
+                  setShowCreate(false);
+                  setEditingTask(null);
+                }}
                 aria-label="Close"
                 className="inline-flex items-center justify-center w-11 h-11 -mr-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
@@ -327,36 +405,38 @@ export function TasksPage() {
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-[var(--text-secondary)]">Type</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      ['DSA', 'DSA (Points)'],
-                      ['TIME', 'Time-based'],
-                      ['NUMBER', 'Number-based'],
-                    ] as const
-                  ).map(([t, label]) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => {
-                        setType(t);
-                        if (t === 'DSA') setDailyMinimum('2');
-                        else if (t === 'NUMBER') setDailyMinimum('10');
-                        else setDailyMinimum(timeUnit === 'HOURS' ? '1' : '45');
-                      }}
-                      className={`min-h-[44px] px-2 rounded-[var(--radius-control)] text-xs font-medium border cursor-pointer transition-colors ${
-                        type === t
-                          ? 'bg-[var(--accent-jade)] text-white border-transparent'
-                          : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+              {!editingTask && (
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-[var(--text-secondary)]">Type</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        ['DSA', 'DSA (Points)'],
+                        ['TIME', 'Time-based'],
+                        ['NUMBER', 'Number-based'],
+                      ] as const
+                    ).map(([t, label]) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setType(t);
+                          if (t === 'DSA') setDailyMinimum('2');
+                          else if (t === 'NUMBER') setDailyMinimum('10');
+                          else setDailyMinimum(timeUnit === 'HOURS' ? '1' : '45');
+                        }}
+                        className={`min-h-[44px] px-2 rounded-[var(--radius-control)] text-xs font-medium border cursor-pointer transition-colors ${
+                          type === t
+                            ? 'bg-[var(--accent-jade)] text-white border-transparent'
+                            : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {type === 'TIME' && (
                 <div className="space-y-1.5">
@@ -466,11 +546,18 @@ export function TasksPage() {
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
-                <Button type="button" variant="outline" onClick={() => setShowCreate(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowCreate(false);
+                    setEditingTask(null);
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={creating}>
-                  {creating ? 'Creating...' : 'Save Task'}
+                  {creating ? 'Saving...' : editingTask ? 'Update Task' : 'Save Task'}
                 </Button>
               </div>
             </form>
@@ -478,7 +565,22 @@ export function TasksPage() {
         </div>
       )}
 
-      {leaveTarget && (
+              {deleteTarget && (
+                <ConfirmModal
+                  title={`Delete "${deleteTarget.name}"?`}
+                  description="This will permanently delete the task and all logged entries for everyone."
+                  confirmLabel="Delete Task"
+                  busy={busyTaskId === deleteTarget.id}
+                  onCancel={() => setDeleteTarget(null)}
+                  onConfirm={() => {
+                    const id = deleteTarget.id;
+                    setDeleteTarget(null);
+                    void handleDeleteTask(id);
+                  }}
+                />
+              )}
+
+              {leaveTarget && (
         <ConfirmModal
           title={`Leave "${leaveTarget.name}"?`}
           description="Your past activity is kept. Re-joining on the same day or the next day continues your streak."

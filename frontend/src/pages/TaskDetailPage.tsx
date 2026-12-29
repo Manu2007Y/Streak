@@ -1,6 +1,6 @@
-import { AlertCircle, ArrowLeft, Lock, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { AlertCircle, ArrowLeft, Pencil, Trash2, Users } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -9,11 +9,22 @@ import { formatAmount, formatWeeklyTarget, type TaskDetail } from '../types/task
 
 export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const [showEdit, setShowEdit] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editTimeUnit, setEditTimeUnit] = useState<'MINUTES' | 'HOURS'>('MINUTES');
+  const [editDailyMinimum, setEditDailyMinimum] = useState('');
+  const [editLeavesPerPeriod, setEditLeavesPerPeriod] = useState('');
+  const [editPeriodWeeks, setEditPeriodWeeks] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const loadTask = async () => {
     if (!id) return;
@@ -43,6 +54,61 @@ export function TaskDetailPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Action failed');
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEdit = () => {
+    if (!task) return;
+    setEditError(null);
+    setEditName(task.name);
+    setEditTimeUnit(task.unit === 'HOURS' ? 'HOURS' : 'MINUTES');
+    setEditDailyMinimum(
+      task.type === 'TIME' && task.unit === 'HOURS'
+        ? String(Number((task.dailyMinimum / 60).toFixed(2)))
+        : String(task.dailyMinimum),
+    );
+    setEditLeavesPerPeriod(String(task.leavesPerPeriod));
+    setEditPeriodWeeks(String(task.periodWeeks));
+    setShowEdit(true);
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!task) return;
+    setEditError(null);
+    setSavingEdit(true);
+    try {
+      const unit =
+        task.type === 'DSA' ? 'POINTS' : task.type === 'NUMBER' ? 'COUNT' : editTimeUnit;
+      await apiFetch(`/tasks/${task.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.trim(),
+          unit,
+          dailyMinimum: Number(editDailyMinimum),
+          leavesPerPeriod: Number(editLeavesPerPeriod),
+          periodWeeks: Number(editPeriodWeeks),
+        }),
+      });
+      setShowEdit(false);
+      await loadTask();
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : 'Could not update task');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!task) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/tasks/${task.id}`, { method: 'DELETE' });
+      navigate('/tasks');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not delete task');
       setBusy(false);
     }
   };
@@ -85,31 +151,46 @@ export function TaskDetailPage() {
       <Card className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{task.name}</h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                <Lock className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
-                <span>Locked rules</span>
-              </span>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">{task.name}</h1>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
               Created by {task.creator.username}
             </p>
           </div>
 
-          <Button
-            variant={task.isMember ? 'outline' : 'primary'}
-            disabled={busy}
-            onClick={() => {
-              if (task.isMember) {
-                setConfirmLeave(true);
-              } else {
-                void handleToggleMembership();
-              }
-            }}
-          >
-            {busy ? 'Updating...' : task.isMember ? 'Leave Task' : 'Join Task'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label={`Edit ${task.name}`}
+              disabled={busy}
+              onClick={openEdit}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
+            >
+              <Pencil className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Delete ${task.name}`}
+              disabled={busy}
+              onClick={() => setConfirmDelete(true)}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--accent-danger)] hover:bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
+            >
+              <Trash2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+
+            <Button
+              variant={task.isMember ? 'outline' : 'primary'}
+              disabled={busy}
+              onClick={() => {
+                if (task.isMember) {
+                  setConfirmLeave(true);
+                } else {
+                  void handleToggleMembership();
+                }
+              }}
+            >
+              {busy ? 'Updating...' : task.isMember ? 'Leave Task' : 'Join Task'}
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -169,6 +250,134 @@ export function TaskDetailPage() {
             void handleToggleMembership();
           }}
         />
+      )}
+
+      {confirmDelete && (
+        <ConfirmModal
+          title={`Delete "${task.name}"?`}
+          description="This permanently deletes the task and all its entries and streaks for every member. This cannot be undone."
+          confirmLabel="Delete Task"
+          busy={busy}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => {
+            setConfirmDelete(false);
+            void handleDelete();
+          }}
+        />
+      )}
+
+      {showEdit && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-task-title"
+        >
+          <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 space-y-4">
+            <h2 id="edit-task-title" className="text-base font-bold">
+              Edit Task
+            </h2>
+
+            {editError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[var(--accent-danger)]/35 bg-[var(--accent-danger-soft)] px-3 py-2 text-xs text-[var(--accent-danger)]"
+              >
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit} className="space-y-3.5">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                  Task name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                />
+              </div>
+
+              {task.type === 'TIME' && (
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Unit
+                  </label>
+                  <select
+                    value={editTimeUnit}
+                    onChange={(e) => setEditTimeUnit(e.target.value as 'MINUTES' | 'HOURS')}
+                    className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="MINUTES">Minutes</option>
+                    <option value="HOURS">Hours</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                  Daily minimum (
+                  {task.type === 'DSA'
+                    ? 'points'
+                    : task.type === 'NUMBER'
+                      ? 'count'
+                      : editTimeUnit.toLowerCase()}
+                  )
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0.1}
+                  required
+                  value={editDailyMinimum}
+                  onChange={(e) => setEditDailyMinimum(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] font-mono-tabular"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Leaves allowed
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={editLeavesPerPeriod}
+                    onChange={(e) => setEditLeavesPerPeriod(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] font-mono-tabular"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Every N weeks
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={editPeriodWeeks}
+                    onChange={(e) => setEditPeriodWeeks(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] font-mono-tabular"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" onClick={() => setShowEdit(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingEdit}>
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

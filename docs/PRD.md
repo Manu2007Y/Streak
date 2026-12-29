@@ -10,7 +10,7 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 
 ## 3. Tasks
 - One user creates a task. Others join it and get the same rules.
-- Rules are locked after creation. Only the admin can change them.
+- Any user in the group can edit or delete a task.
 - The creator sets: name, type (DSA, time-based or number-based), daily minimum and leave allowance.
 - Time-based: the creator chooses minutes or hours. No weekly target.
 - Number-based: the creator sets a daily minimum number (count) and leave allowance. No weekly target.
