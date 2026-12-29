@@ -4,23 +4,16 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getAppDate } from '../rules/clock.js';
-import { calculateDsaPoints } from '../rules/points.js';
-import { reconcileClosedDayAfterEdit } from '../services/dayCloser.js';
-import { recalculateCompletedPeriodsForDate } from '../services/periodLocker.js';
+import { recomputeQuestionPoints, syncAfterPastEdit } from '../services/entryMutator.js';
 
-async function syncAfterPastEdit(
-  membershipId: string,
-  taskId: string,
-  dates: string[],
-  currentNow: Date,
-): Promise<void> {
-  const uniqueDates = Array.from(new Set(dates)).sort();
-  if (uniqueDates.length > 0) {
-    await reconcileClosedDayAfterEdit(membershipId, uniqueDates[0], currentNow);
-  }
-  for (const d of uniqueDates) {
-    await recalculateCompletedPeriodsForDate(currentNow, taskId, d);
-  }
+async function countOtherActiveMembers(taskId: string, userId: string): Promise<number> {
+  return prisma.membership.count({
+    where: {
+      taskId,
+      leaveDate: null,
+      userId: { not: userId },
+    },
+  });
 }
 
 const dateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD');
@@ -45,6 +38,7 @@ const createEntrySchema = z.object({
   amount: z.number().positive().max(100000).optional(),
   hours: z.number().int().min(0).max(24).optional(),
   minutes: z.number().int().min(0).max(1440).optional(),
+  commitMessage: z.string().trim().min(3, 'Commit message must be at least 3 characters').max(500).optional(),
 });
 
 const updateEntrySchema = z.object({
@@ -57,37 +51,8 @@ const updateEntrySchema = z.object({
   amount: z.number().positive().max(100000).optional(),
   hours: z.number().int().min(0).max(24).optional(),
   minutes: z.number().int().min(0).max(1440).optional(),
+  commitMessage: z.string().trim().min(3, 'Commit message must be at least 3 characters').max(500).optional(),
 });
-
-async function recomputeQuestionPoints(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  taskId: string,
-  questionNumber: number,
-): Promise<void> {
-  const entries = await tx.entry.findMany({
-    where: {
-      questionNumber,
-      membership: { userId, taskId },
-    },
-    orderBy: [{ appDate: 'asc' }, { createdAt: 'asc' }],
-  });
-
-  let alreadyScored = false;
-  for (const entry of entries) {
-    if (!entry.difficulty || !entry.status) continue;
-    const pts = calculateDsaPoints(entry.difficulty, entry.status, alreadyScored);
-    if (pts > 0) {
-      alreadyScored = true;
-    }
-    if (entry.pointsAwarded !== pts) {
-      await tx.entry.update({
-        where: { id: entry.id },
-        data: { pointsAwarded: pts },
-      });
-    }
-  }
-}
 
 export function createEntriesRouter(now: () => Date = () => new Date()) {
   const router = Router();
@@ -184,8 +149,9 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
         return;
       }
 
-      if (targetDate < today) {
-        res.status(400).json({ error: 'You can only log new entries for today' });
+      const isPastDate = targetDate < today;
+      if (isPastDate && !data.commitMessage) {
+        res.status(400).json({ error: 'A commit message is required for past dates' });
         return;
       }
 
@@ -205,6 +171,15 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
       }
 
       const task = membership.task;
+      let createData: {
+        questionNumber?: number | null;
+        difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | null;
+        status?: 'OPTIMAL' | 'SOLVED' | null;
+        notes?: string | null;
+        imageData?: string | null;
+        minutes?: number | null;
+        count?: number | null;
+      };
 
       if (task.type === 'DSA') {
         if (!data.questionNumber || !data.difficulty || !data.status) {
@@ -213,48 +188,14 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           });
           return;
         }
-
-        const qNum = data.questionNumber;
-        const diff = data.difficulty;
-        const stat = data.status;
-
-        const created = await prisma.$transaction(async (tx) => {
-          const entry = await tx.entry.create({
-            data: {
-              membershipId: membership.id,
-              appDate: targetDate,
-              questionNumber: qNum,
-              difficulty: diff,
-              status: stat,
-              notes: data.notes ?? null,
-              imageData: data.imageData ?? null,
-              pointsAwarded: 0,
-            },
-          });
-
-          await recomputeQuestionPoints(tx, userId, task.id, qNum);
-          return tx.entry.findUniqueOrThrow({ where: { id: entry.id } });
-        });
-
-        res.status(201).json({
-          entry: {
-            id: created.id,
-            taskId: task.id,
-            appDate: created.appDate,
-            questionNumber: created.questionNumber,
-            difficulty: created.difficulty,
-            status: created.status,
-            notes: created.notes,
-            imageData: created.imageData,
-            minutes: created.minutes,
-            count: created.count,
-            pointsAwarded: created.pointsAwarded,
-          },
-        });
-        return;
-      }
-
-      if (task.type === 'NUMBER') {
+        createData = {
+          questionNumber: data.questionNumber,
+          difficulty: data.difficulty,
+          status: data.status,
+          notes: data.notes ?? null,
+          imageData: data.imageData ?? null,
+        };
+      } else if (task.type === 'NUMBER') {
         if (data.amount == null || data.amount <= 0) {
           res.status(400).json({ error: 'Number amount is required' });
           return;
@@ -264,72 +205,78 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           res.status(400).json({ error: 'Amount must be at least 1' });
           return;
         }
+        createData = { count };
+      } else {
+        let minutes: number;
+        if (data.hours != null || data.minutes != null) {
+          minutes = (data.hours ?? 0) * 60 + (data.minutes ?? 0);
+        } else if (data.amount != null && data.amount > 0) {
+          minutes = task.unit === 'HOURS' ? Math.round(data.amount * 60) : Math.round(data.amount);
+        } else {
+          res.status(400).json({ error: 'Time amount is required' });
+          return;
+        }
 
-        const created = await prisma.entry.create({
+        if (minutes < 1 || minutes > 1440) {
+          res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
+          return;
+        }
+        createData = { minutes };
+      }
+
+      if (isPastDate) {
+        const otherCount = await countOtherActiveMembers(task.id, userId);
+        if (otherCount > 0) {
+          const pendingCommit = await prisma.entryCommit.create({
+            data: {
+              membershipId: membership.id,
+              requesterId: userId,
+              action: 'CREATE',
+              appDate: targetDate,
+              message: data.commitMessage!,
+              payload: {
+                appDate: targetDate,
+                ...createData,
+              } as Prisma.InputJsonValue,
+            },
+          });
+          res.status(202).json({ pendingCommit });
+          return;
+        }
+      }
+
+      const created = await prisma.$transaction(async (tx) => {
+        const entry = await tx.entry.create({
           data: {
             membershipId: membership.id,
             appDate: targetDate,
-            count,
+            ...createData,
             pointsAwarded: 0,
           },
         });
-
-        res.status(201).json({
-          entry: {
-            id: created.id,
-            taskId: task.id,
-            appDate: created.appDate,
-            questionNumber: null,
-            difficulty: null,
-            status: null,
-            notes: null,
-            imageData: null,
-            minutes: null,
-            count: created.count,
-            pointsAwarded: 0,
-          },
-        });
-        return;
-      }
-
-      // TIME task
-      let minutes: number;
-      if (data.hours != null || data.minutes != null) {
-        minutes = (data.hours ?? 0) * 60 + (data.minutes ?? 0);
-      } else if (data.amount != null && data.amount > 0) {
-        minutes = task.unit === 'HOURS' ? Math.round(data.amount * 60) : Math.round(data.amount);
-      } else {
-        res.status(400).json({ error: 'Time amount is required' });
-        return;
-      }
-
-      if (minutes < 1 || minutes > 1440) {
-        res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
-        return;
-      }
-
-      const created = await prisma.entry.create({
-        data: {
-          membershipId: membership.id,
-          appDate: targetDate,
-          minutes,
-          pointsAwarded: 0,
-        },
+        if (task.type === 'DSA' && entry.questionNumber != null) {
+          await recomputeQuestionPoints(tx, userId, task.id, entry.questionNumber);
+        }
+        return tx.entry.findUniqueOrThrow({ where: { id: entry.id } });
       });
+
+      if (isPastDate) {
+        await syncAfterPastEdit(membership.id, task.id, [targetDate], now());
+      }
 
       res.status(201).json({
         entry: {
           id: created.id,
           taskId: task.id,
           appDate: created.appDate,
-          questionNumber: null,
-          difficulty: null,
-          status: null,
-          notes: null,
-          imageData: null,
+          questionNumber: created.questionNumber,
+          difficulty: created.difficulty,
+          status: created.status,
+          notes: created.notes,
+          imageData: created.imageData,
           minutes: created.minutes,
-          count: null,
-          pointsAwarded: 0,
+          count: created.count,
+          pointsAwarded: created.pointsAwarded,
         },
       });
     } catch (err) {
@@ -375,6 +322,18 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
       }
 
       const task = existing.membership.task;
+      const touchesPast = existing.appDate < today || nextDate < today;
+
+      let updateData: {
+        appDate: string;
+        questionNumber?: number | null;
+        difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | null;
+        status?: 'OPTIMAL' | 'SOLVED' | null;
+        notes?: string | null;
+        imageData?: string | null;
+        minutes?: number | null;
+        count?: number | null;
+      };
 
       if (task.type === 'DSA') {
         const nextQ = parsed.data.questionNumber ?? existing.questionNumber;
@@ -385,58 +344,15 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           res.status(400).json({ error: 'Invalid DSA entry fields' });
           return;
         }
-
-        const updated = await prisma.$transaction(async (tx) => {
-          await tx.entry.update({
-            where: { id: entryId },
-            data: {
-              appDate: nextDate,
-              questionNumber: nextQ,
-              difficulty: nextDiff,
-              status: nextStatus,
-              ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
-              ...(parsed.data.imageData !== undefined ? { imageData: parsed.data.imageData } : {}),
-            },
-          });
-
-          if (existing.questionNumber && existing.questionNumber !== nextQ) {
-            await recomputeQuestionPoints(
-              tx,
-              existing.membership.userId,
-              task.id,
-              existing.questionNumber,
-            );
-          }
-          await recomputeQuestionPoints(tx, existing.membership.userId, task.id, nextQ);
-          return tx.entry.findUniqueOrThrow({ where: { id: entryId } });
-        });
-
-        await syncAfterPastEdit(
-          existing.membershipId,
-          task.id,
-          [existing.appDate, nextDate],
-          now(),
-        );
-
-        res.json({
-          entry: {
-            id: updated.id,
-            taskId: task.id,
-            appDate: updated.appDate,
-            questionNumber: updated.questionNumber,
-            difficulty: updated.difficulty,
-            status: updated.status,
-            notes: updated.notes,
-            imageData: updated.imageData,
-            minutes: updated.minutes,
-            count: updated.count,
-            pointsAwarded: updated.pointsAwarded,
-          },
-        });
-        return;
-      }
-
-      if (task.type === 'NUMBER') {
+        updateData = {
+          appDate: nextDate,
+          questionNumber: nextQ,
+          difficulty: nextDiff,
+          status: nextStatus,
+          ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+          ...(parsed.data.imageData !== undefined ? { imageData: parsed.data.imageData } : {}),
+        };
+      } else if (task.type === 'NUMBER') {
         const nextCount =
           parsed.data.amount != null ? Math.round(parsed.data.amount) : existing.count;
 
@@ -444,84 +360,124 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           res.status(400).json({ error: 'Amount must be at least 1' });
           return;
         }
+        updateData = {
+          appDate: nextDate,
+          count: nextCount,
+        };
+      } else {
+        let nextMinutes = existing.minutes;
+        if (parsed.data.hours != null || parsed.data.minutes != null) {
+          nextMinutes = (parsed.data.hours ?? 0) * 60 + (parsed.data.minutes ?? 0);
+        } else if (parsed.data.amount != null) {
+          nextMinutes =
+            task.unit === 'HOURS'
+              ? Math.round(parsed.data.amount * 60)
+              : Math.round(parsed.data.amount);
+        }
 
-        const updated = await prisma.entry.update({
+        if (!nextMinutes || nextMinutes < 1 || nextMinutes > 1440) {
+          res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
+          return;
+        }
+        updateData = {
+          appDate: nextDate,
+          minutes: nextMinutes,
+        };
+      }
+
+      if (touchesPast) {
+        const alreadyPending = await prisma.entryCommit.findFirst({
+          where: { targetEntryId: entryId, status: 'PENDING' },
+        });
+        if (alreadyPending) {
+          res.status(409).json({
+            error: 'This entry already has a pending commit waiting for approval',
+          });
+          return;
+        }
+        if (!parsed.data.commitMessage) {
+          res.status(400).json({ error: 'A commit message is required to edit a past entry' });
+          return;
+        }
+
+        const otherCount = await countOtherActiveMembers(task.id, existing.membership.userId);
+        if (otherCount > 0) {
+          const pendingCommit = await prisma.entryCommit.create({
+            data: {
+              membershipId: existing.membershipId,
+              requesterId: existing.membership.userId,
+              action: 'UPDATE',
+              targetEntryId: entryId,
+              appDate: nextDate,
+              message: parsed.data.commitMessage,
+              payload: {
+                ...updateData,
+                before: {
+                  appDate: existing.appDate,
+                  questionNumber: existing.questionNumber,
+                  difficulty: existing.difficulty,
+                  status: existing.status,
+                  minutes: existing.minutes,
+                  count: existing.count,
+                  notes: existing.notes,
+                },
+              } as Prisma.InputJsonValue,
+            },
+          });
+          res.status(202).json({ pendingCommit });
+          return;
+        }
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const saved = await tx.entry.update({
           where: { id: entryId },
-          data: {
-            appDate: nextDate,
-            count: nextCount,
-          },
+          data: updateData,
         });
 
+        if (task.type === 'DSA') {
+          if (existing.questionNumber && existing.questionNumber !== saved.questionNumber) {
+            await recomputeQuestionPoints(
+              tx,
+              existing.membership.userId,
+              task.id,
+              existing.questionNumber,
+            );
+          }
+          if (saved.questionNumber != null) {
+            await recomputeQuestionPoints(
+              tx,
+              existing.membership.userId,
+              task.id,
+              saved.questionNumber,
+            );
+          }
+        }
+        return tx.entry.findUniqueOrThrow({ where: { id: entryId } });
+      });
+
+      if (touchesPast) {
         await syncAfterPastEdit(
           existing.membershipId,
           task.id,
           [existing.appDate, nextDate],
           now(),
         );
-
-        res.json({
-          entry: {
-            id: updated.id,
-            taskId: task.id,
-            appDate: updated.appDate,
-            questionNumber: null,
-            difficulty: null,
-            status: null,
-            notes: null,
-            imageData: null,
-            minutes: null,
-            count: updated.count,
-            pointsAwarded: 0,
-          },
-        });
-        return;
       }
-
-      // TIME task
-      let nextMinutes = existing.minutes;
-      if (parsed.data.hours != null || parsed.data.minutes != null) {
-        nextMinutes = (parsed.data.hours ?? 0) * 60 + (parsed.data.minutes ?? 0);
-      } else if (parsed.data.amount != null) {
-        nextMinutes =
-          task.unit === 'HOURS'
-            ? Math.round(parsed.data.amount * 60)
-            : Math.round(parsed.data.amount);
-      }
-
-      if (!nextMinutes || nextMinutes < 1 || nextMinutes > 1440) {
-        res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
-        return;
-      }
-
-      const updated = await prisma.entry.update({
-        where: { id: entryId },
-        data: {
-          appDate: nextDate,
-          minutes: nextMinutes,
-        },
-      });
-
-      await syncAfterPastEdit(
-        existing.membershipId,
-        task.id,
-        [existing.appDate, nextDate],
-        now(),
-      );
 
       res.json({
         entry: {
           id: updated.id,
           taskId: task.id,
           appDate: updated.appDate,
-          questionNumber: null,
-          difficulty: null,
-          status: null,
-          notes: null,
-          imageData: null,
+          questionNumber: updated.questionNumber,
+          difficulty: updated.difficulty,
+          status: updated.status,
+          notes: updated.notes,
+          imageData: updated.imageData,
           minutes: updated.minutes,
-          count: null,
-          pointsAwarded: 0,
+          count: updated.count,
+          pointsAwarded: updated.pointsAwarded,
         },
       });
     } catch (err) {
@@ -545,6 +501,60 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
       if (existing.membership.userId !== req.user!.id) {
         res.status(403).json({ error: 'You can only delete your own entries' });
         return;
+      }
+
+      const today = getAppDate(now());
+      if (existing.appDate < today) {
+        const alreadyPending = await prisma.entryCommit.findFirst({
+          where: { targetEntryId: entryId, status: 'PENDING' },
+        });
+        if (alreadyPending) {
+          res.status(409).json({
+            error: 'This entry already has a pending commit waiting for approval',
+          });
+          return;
+        }
+        const rawMsg =
+          typeof req.body?.commitMessage === 'string'
+            ? req.body.commitMessage.trim()
+            : typeof req.query.commitMessage === 'string'
+              ? req.query.commitMessage.trim()
+              : '';
+        if (rawMsg.length < 3) {
+          res.status(400).json({ error: 'A commit message is required to delete a past entry' });
+          return;
+        }
+
+        const otherCount = await countOtherActiveMembers(
+          existing.membership.taskId,
+          existing.membership.userId,
+        );
+        if (otherCount > 0) {
+          const pendingCommit = await prisma.entryCommit.create({
+            data: {
+              membershipId: existing.membershipId,
+              requesterId: existing.membership.userId,
+              action: 'DELETE',
+              targetEntryId: entryId,
+              appDate: existing.appDate,
+              message: rawMsg,
+              payload: {
+                appDate: existing.appDate,
+                before: {
+                  appDate: existing.appDate,
+                  questionNumber: existing.questionNumber,
+                  difficulty: existing.difficulty,
+                  status: existing.status,
+                  minutes: existing.minutes,
+                  count: existing.count,
+                  notes: existing.notes,
+                },
+              } as Prisma.InputJsonValue,
+            },
+          });
+          res.status(202).json({ pendingCommit });
+          return;
+        }
       }
 
       await prisma.$transaction(async (tx) => {

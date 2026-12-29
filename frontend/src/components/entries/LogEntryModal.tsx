@@ -16,7 +16,7 @@ interface LogEntryModalProps {
   scoredQuestions: number[];
   initialEntry?: EntryItem | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (pendingMessage?: string) => void;
 }
 
 const DIFF_POINTS: Record<DsaDifficulty, number> = {
@@ -72,6 +72,8 @@ export function LogEntryModal({
   const isEdit = Boolean(initialEntry);
   const isDsa = task.type === 'DSA';
   const isNumber = task.type === 'NUMBER';
+
+  const [commitMessage, setCommitMessage] = useState('');
 
   const [appDate, setAppDate] = useState(initialEntry?.appDate ?? todayAppDate);
   const [questionNumber, setQuestionNumber] = useState(
@@ -142,6 +144,16 @@ export function LogEntryModal({
         return;
       }
 
+      const requiresCommit =
+        appDate < todayAppDate ||
+        (isEdit && Boolean(initialEntry && initialEntry.appDate < todayAppDate));
+
+      if (requiresCommit && commitMessage.trim().length < 3) {
+        setError('Please enter a commit message (at least 3 characters) for past dates.');
+        setSubmitting(false);
+        return;
+      }
+
       const payload = isDsa
         ? {
             ...(isEdit ? {} : { taskId: task.id }),
@@ -151,33 +163,39 @@ export function LogEntryModal({
             status,
             notes: notes.trim() ? notes.trim() : null,
             imageData: imageData ?? null,
+            ...(requiresCommit ? { commitMessage: commitMessage.trim() } : {}),
           }
         : isNumber
           ? {
               ...(isEdit ? {} : { taskId: task.id }),
               appDate,
               amount: Number(amount),
+              ...(requiresCommit ? { commitMessage: commitMessage.trim() } : {}),
             }
           : {
               ...(isEdit ? {} : { taskId: task.id }),
               appDate,
               hours: parsedHours,
               minutes: parsedMinutes,
+              ...(requiresCommit ? { commitMessage: commitMessage.trim() } : {}),
             };
 
-      if (isEdit && initialEntry) {
-        await apiFetch(`/entries/${initialEntry.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(payload),
-        });
-      } else {
-        await apiFetch('/entries', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-      }
+      const res =
+        isEdit && initialEntry
+          ? await apiFetch<{ pendingCommit?: { id: string } }>(`/entries/${initialEntry.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            })
+          : await apiFetch<{ pendingCommit?: { id: string } }>('/entries', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
 
-      onSaved();
+      onSaved(
+        res.pendingCommit
+          ? 'Commit submitted! Waiting for approval from all active task members.'
+          : undefined,
+      );
       onClose();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to save entry');
@@ -442,14 +460,39 @@ export function LogEntryModal({
             <input
               id="entry-date"
               type="date"
-              min={isEdit ? (task.joinDate ?? undefined) : todayAppDate}
+              min={task.joinDate ?? undefined}
               max={todayAppDate}
-              disabled={!isEdit}
               value={appDate}
               onChange={(e) => setAppDate(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)] disabled:opacity-70"
+              className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
             />
           </div>
+
+          {(appDate < todayAppDate ||
+            (isEdit && Boolean(initialEntry && initialEntry.appDate < todayAppDate))) && (
+            <div className="rounded-[10px] border border-[var(--accent-ochre)]/40 bg-[var(--accent-ochre-soft)] p-3.5 space-y-2">
+              <label
+                htmlFor="commit-message"
+                className="block text-xs font-semibold text-[var(--accent-ochre-text)]"
+              >
+                Commit Message (Required for past dates)
+              </label>
+              <textarea
+                id="commit-message"
+                rows={2}
+                required
+                minLength={3}
+                maxLength={500}
+                value={commitMessage}
+                onChange={(e) => setCommitMessage(e.target.value)}
+                placeholder="Explain why you are adding or editing this past entry..."
+                className="w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-ochre)]"
+              />
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Sent to all active task members. Unanimous approval applies the change.
+              </p>
+            </div>
+          )}
 
           {isLateEntry && (
             <div className="rounded-[10px] border border-[var(--accent-ochre-border)] bg-[var(--accent-ochre-soft)] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[var(--accent-ochre-text)]">

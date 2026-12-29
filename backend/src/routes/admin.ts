@@ -6,6 +6,7 @@ import { hashPassword } from '../auth/password.js';
 import { deleteUserSessions } from '../auth/session.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { calculateDsaPoints, getEntryValue } from '../rules/points.js';
+import { adminResolveCommit } from '../services/commitService.js';
 
 const createUserSchema = z.object({
   username: z
@@ -908,4 +909,53 @@ adminRouter.get('/audit-log', async (_req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+// --- Commit Requests (Force Approve / Force Deny) ---
+
+adminRouter.get('/commits', async (_req, res, next) => {
+  try {
+    const commits = await prisma.entryCommit.findMany({
+      take: 100,
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        requester: { select: { id: true, username: true } },
+        membership: {
+          include: {
+            task: { select: { id: true, name: true, type: true, unit: true } },
+          },
+        },
+        votes: {
+          include: { voter: { select: { id: true, username: true } } },
+        },
+      },
+    });
+    res.json({ commits });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/commits/:id/resolve', async (req, res, next) => {
+  try {
+    const decision = req.body?.decision;
+    if (decision !== 'APPROVE' && decision !== 'DENY') {
+      res.status(400).json({ error: 'Decision must be APPROVE or DENY' });
+      return;
+    }
+
+    const result = await adminResolveCommit(
+      String(req.params.id),
+      req.user!.id,
+      decision,
+      new Date(),
+    );
+    res.json(result);
+    } catch (err: unknown) {
+      if (err instanceof Error && 'status' in err && typeof err.status === 'number') {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      next(err);
+    }
 });

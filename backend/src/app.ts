@@ -8,6 +8,7 @@ import { attachUser, csrfOriginCheck } from './middleware/auth.js';
 import { createActivityRouter } from './routes/activity.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { createCommitsRouter } from './routes/commits.js';
 import { createEntriesRouter } from './routes/entries.js';
 import { createHomeRouter } from './routes/home.js';
 import { createLeaderboardsRouter } from './routes/leaderboards.js';
@@ -49,6 +50,7 @@ export function createApp(options: AppOptions = {}) {
   api.use('/admin', adminRouter);
   api.use('/tasks', createTasksRouter(options.now));
   api.use('/entries', createEntriesRouter(options.now));
+  api.use('/commits', createCommitsRouter(options.now));
   api.use('/home', createHomeRouter(options.now));
   api.use('/leaderboards', createLeaderboardsRouter(options.now));
   api.use('/activity', createActivityRouter(options.now));

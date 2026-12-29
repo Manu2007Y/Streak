@@ -31,10 +31,9 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 - A week runs Monday to Sunday. A month is the calendar month. Both change at 5:30 a.m.
 
 ## 6. Editing
-- New entries can only be added for today (not past or future dates).
-- Existing entries can be edited or deleted at any time for any day on or after the join date, for example to fix a typo.
-- When an entry from a closed day is edited or deleted, day results, leaves, compensations, and streaks are re-evaluated from that date forward up to yesterday following the normal rules (so fixing a past entry can repair a streak or refund a leave, and dropping below minimum uses a leave or breaks the streak).
-- Editing or deleting an entry from a completed week or month also recalculates that period's leaderboard totals and winners.
+- Entries for today can be added, edited, or deleted immediately with no approval.
+- Adding, editing, or deleting an entry for a past day (on or after the join date and before today) requires a **commit message** and **unanimous approval** from all other active members of that task (1 deny rejects it). Admin can force-approve or force-deny any pending commit.
+- Once approved, day results, leaves, compensations, and streaks are re-evaluated from that date forward up to yesterday following the normal rules, and any affected completed weekly/monthly leaderboard results recalculate.
 - To turn an old Solved question into Optimal, log it again today. Points count today.
 
 ## 7. Daily streak

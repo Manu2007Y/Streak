@@ -70,6 +70,12 @@ export function ActivityPage() {
 
   const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteCommitTarget, setDeleteCommitTarget] = useState<{
+    entryId: string;
+    appDate: string;
+  } | null>(null);
+  const [deleteCommitMessage, setDeleteCommitMessage] = useState('');
+  const [commitNotice, setCommitNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -114,14 +120,28 @@ export function ActivityPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromDate, toDate, targetUserId]);
 
-  const handleDelete = async (entryId: string) => {
-    try {
-      const endpoint =
-        isAdmin && targetUserId && targetUserId !== user?.id
-          ? `/admin/entries/${entryId}`
-          : `/entries/${entryId}`;
-      await apiFetch(endpoint, { method: 'DELETE' });
+  const handleDelete = async (entryId: string, appDate?: string, commitMessage?: string) => {
+    const isInspectingOther = isAdmin && targetUserId && targetUserId !== user?.id;
+    if (!isInspectingOther && data && appDate && appDate < data.todayAppDate && !commitMessage) {
       setConfirmDeleteId(null);
+      setDeleteCommitMessage('');
+      setDeleteCommitTarget({ entryId, appDate });
+      return;
+    }
+
+    try {
+      const endpoint = isInspectingOther ? `/admin/entries/${entryId}` : `/entries/${entryId}`;
+      const res = await apiFetch<{ ok?: boolean; pendingCommit?: { id: string } }>(endpoint, {
+        method: 'DELETE',
+        ...(commitMessage ? { body: JSON.stringify({ commitMessage }) } : {}),
+      });
+      setConfirmDeleteId(null);
+      setDeleteCommitTarget(null);
+      setDeleteCommitMessage('');
+      if (res.pendingCommit) {
+        setCommitNotice('Delete commit submitted! Waiting for approval from all active task members.');
+        setTimeout(() => setCommitNotice(null), 5000);
+      }
       await loadActivity();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to delete entry');
@@ -223,6 +243,12 @@ export function ActivityPage() {
           className="rounded-[10px] border border-[var(--accent-danger)]/35 bg-[var(--accent-danger-soft)] px-4 py-3 text-xs text-[var(--accent-danger)]"
         >
           {error}
+        </div>
+      )}
+
+      {commitNotice && (
+        <div className="rounded-[10px] border border-[var(--accent-jade)]/35 bg-[var(--accent-jade-soft)] px-4 py-3 text-xs text-[var(--accent-jade-text)]">
+          {commitNotice}
         </div>
       )}
 
@@ -423,7 +449,7 @@ export function ActivityPage() {
                           {confirmDeleteId === row.entryId ? (
                             <button
                               type="button"
-                              onClick={() => handleDelete(row.entryId!)}
+                              onClick={() => handleDelete(row.entryId!, row.appDate)}
                               className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent-danger)] text-white cursor-pointer"
                             >
                               Confirm
@@ -530,7 +556,7 @@ export function ActivityPage() {
                       Edit
                     </Button>
                     {confirmDeleteId === row.entryId ? (
-                      <Button variant="ochre" onClick={() => handleDelete(row.entryId!)}>
+                      <Button variant="ochre" onClick={() => handleDelete(row.entryId!, row.appDate)}>
                         Confirm Delete
                       </Button>
                     ) : (
@@ -553,10 +579,59 @@ export function ActivityPage() {
           scoredQuestions={data.scoredQuestionsByTask[modalTaskSummary.id] ?? []}
           initialEntry={editingEntry}
           onClose={() => setEditingEntry(null)}
-          onSaved={() => {
+          onSaved={(pendingMsg) => {
+            if (pendingMsg) {
+              setCommitNotice(pendingMsg);
+              setTimeout(() => setCommitNotice(null), 5000);
+            }
             void loadActivity();
           }}
         />
+      )}
+
+      {deleteCommitTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <Card className="w-full max-w-md space-y-4">
+            <h2 className="text-base font-bold">Commit Message to Delete Past Entry</h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Deleting your entry on <span className="font-mono-tabular">{deleteCommitTarget.appDate}</span> requires unanimous approval from all active members of this task.
+            </p>
+            <textarea
+              rows={3}
+              value={deleteCommitMessage}
+              onChange={(e) => setDeleteCommitMessage(e.target.value)}
+              placeholder="Explain why you want to delete this entry..."
+              className="w-full px-3 py-2 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteCommitTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={deleteCommitMessage.trim().length < 3}
+                onClick={() =>
+                  void handleDelete(
+                    deleteCommitTarget.entryId,
+                    deleteCommitTarget.appDate,
+                    deleteCommitMessage.trim(),
+                  )
+                }
+              >
+                Submit Delete Commit
+              </Button>
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   );

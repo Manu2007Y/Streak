@@ -102,8 +102,17 @@ describe('Phase 7: Leaderboards API, locking, and month reset', () => {
 
     expect(lbDec28.body.weekly.every((r: { wins: number }) => r.wins === 1)).toBe(true);
 
-    // Later edit to Dec 21 entry (45 -> 200 min) recalculates Week 2 result
-    await agent1.patch(`/entries/${e1.body.entry.id}`).send({ amount: 200 });
+    // Later edit to Dec 21 entry (45 -> 200 min) with peer approval recalculates Week 2 result
+    const patchRes = await agent1.patch(`/entries/${e1.body.entry.id}`).send({
+      amount: 200,
+      commitMessage: 'Logged full session duration',
+    });
+    expect(patchRes.status).toBe(202);
+    const voteRes = await agent2
+      .post(`/commits/${patchRes.body.pendingCommit.id}/vote`)
+      .send({ decision: 'APPROVE' });
+    expect(voteRes.status).toBe(200);
+    expect(voteRes.body.status).toBe('APPROVED');
     const lbAfterEdit = await agent1.get(`/leaderboards/${taskId}`);
     const w2After = lbAfterEdit.body.pastWinners.find(
       (p: { periodType: string; periodKey: string }) =>

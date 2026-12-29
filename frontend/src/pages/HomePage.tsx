@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { PendingCommitsCard } from '../components/commits/PendingCommitsCard';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { ActivityHeatmap, type HeatmapCellStatus } from '../components/streak/ActivityHeatmap';
 import { WeekDots, type WeekDayDot } from '../components/streak/WeekDots';
@@ -104,6 +105,7 @@ export function HomePage() {
   );
   const [loading, setLoading] = useState(!cachedHome);
   const [error, setError] = useState<string | null>(null);
+  const [commitNotice, setCommitNotice] = useState<string | null>(null);
 
   const [modalTask, setModalTask] = useState<HomeTaskCard | null>(null);
   const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
@@ -251,6 +253,14 @@ export function HomePage() {
           {error}
         </div>
       )}
+
+      {commitNotice && (
+        <div className="rounded-[10px] border border-[var(--accent-jade)]/35 bg-[var(--accent-jade-soft)] px-4 py-3 text-xs text-[var(--accent-jade-text)]">
+          {commitNotice}
+        </div>
+      )}
+
+      <PendingCommitsCard onResolved={() => void loadData()} />
 
       {/* 2-Column Desktop Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(320px,0.95fr)] gap-6 items-start">
@@ -711,7 +721,11 @@ export function HomePage() {
             setModalTask(null);
             setEditingEntry(null);
           }}
-          onSaved={() => {
+          onSaved={(pendingMsg) => {
+            if (pendingMsg) {
+              setCommitNotice(pendingMsg);
+              setTimeout(() => setCommitNotice(null), 5000);
+            }
             void loadData();
           }}
         />

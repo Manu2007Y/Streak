@@ -16,7 +16,21 @@ import { Card } from '../components/ui/Card';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { formatAmount, type TaskType, type TaskUnit } from '../types/tasks';
 
-type AdminTab = 'users' | 'tasks' | 'entries' | 'results' | 'audit';
+type AdminTab = 'users' | 'tasks' | 'entries' | 'results' | 'commits' | 'audit';
+
+interface AdminCommitRow {
+  id: string;
+  action: 'CREATE' | 'UPDATE' | 'DELETE';
+  appDate: string;
+  message: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  createdAt: string;
+  requester: { id: string; username: string };
+  membership: {
+    task: { id: string; name: string; type: TaskType; unit: TaskUnit };
+  };
+  votes: { voter: { username: string }; decision: 'APPROVE' | 'DENY' }[];
+}
 
 interface AdminUserRow {
   id: string;
@@ -181,6 +195,9 @@ export function AdminPage() {
   const [logs, setLogs] = useState<AuditLogRow[]>([]);
   const [logActionFilter, setLogActionFilter] = useState('');
 
+  // Commits
+  const [commits, setCommits] = useState<AdminCommitRow[]>([]);
+
   const loadEntries = async (
     uid = entryFilterUserId,
     tid = entryFilterTaskId,
@@ -245,6 +262,9 @@ export function AdminPage() {
           winnerMap[pr.id] = Array.isArray(pr.winnerIds) ? pr.winnerIds : [];
         }
         setPeriodWinnersMap(winnerMap);
+      } else if (activeTab === 'commits') {
+        const res = await apiFetch<{ commits: AdminCommitRow[] }>('/admin/commits');
+        setCommits(res.commits);
       } else {
         const res = await apiFetch<{ logs: AuditLogRow[] }>('/admin/audit-log');
         setLogs(res.logs);
@@ -629,6 +649,7 @@ export function AdminPage() {
             ['tasks', 'Tasks & Members'],
             ['entries', 'Activity & Entries'],
             ['results', 'Streaks & Results'],
+            ['commits', 'Commits'],
             ['audit', 'Audit Log'],
           ] as const
         ).map(([key, label]) => (
@@ -1113,6 +1134,74 @@ export function AdminPage() {
             </div>
           </Card>
         </div>
+      )}
+
+      {/* COMMITS TAB */}
+      {tab === 'commits' && (
+        <Card className="space-y-3">
+          <h2 className="text-sm font-semibold">Past-Day Commit Requests ({commits.length})</h2>
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {commits.length === 0 ? (
+              <p className="py-6 text-xs text-[var(--text-muted)] text-center">No commit requests yet.</p>
+            ) : (
+              commits.map((c) => (
+                <div key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1">
+                    <p className="font-medium text-[var(--text-primary)]">
+                      {c.requester.username} &bull; {c.action} &bull; {c.membership.task.name} &bull;{' '}
+                      <span className="font-mono-tabular">{c.appDate}</span>
+                    </p>
+                    <p className="text-[var(--text-secondary)]">&ldquo;{c.message}&rdquo;</p>
+                    <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                      Status: <span className="font-semibold">{c.status}</span>
+                      {c.votes.length > 0
+                        ? ` • Votes: ${c.votes.map((v) => `${v.voter.username}:${v.decision}`).join(', ')}`
+                        : ''}
+                    </p>
+                  </div>
+                  {c.status === 'PENDING' && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="primary"
+                        onClick={async () => {
+                          try {
+                            await apiFetch(`/admin/commits/${c.id}/resolve`, {
+                              method: 'POST',
+                              body: JSON.stringify({ decision: 'APPROVE' }),
+                            });
+                            showSuccess('Commit force-approved');
+                            await loadTab('commits');
+                          } catch (err) {
+                            setError(err instanceof ApiError ? err.message : 'Failed to approve');
+                          }
+                        }}
+                      >
+                        Force Approve
+                      </Button>
+                      <Button
+                        variant="danger"
+                        onClick={async () => {
+                          try {
+                            await apiFetch(`/admin/commits/${c.id}/resolve`, {
+                              method: 'POST',
+                              body: JSON.stringify({ decision: 'DENY' }),
+                            });
+                            showSuccess('Commit force-denied');
+                            await loadTab('commits');
+                          } catch (err) {
+                            setError(err instanceof ApiError ? err.message : 'Failed to deny');
+                          }
+                        }}
+                      >
+                        Force Deny
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
       )}
 
       {/* AUDIT LOG TAB */}

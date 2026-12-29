@@ -55,6 +55,24 @@ enum PeriodType {
   MONTHLY
 }
 
+enum CommitAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum CommitStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum VoteDecision {
+  APPROVE
+  DENY
+}
+
 model User {
   id            String       @id @default(cuid())
   username      String
@@ -67,6 +85,8 @@ model User {
   createdTasks  Task[]       @relation("TaskCreator")
   memberships   Membership[]
   auditLogs     AuditLog[]
+  entryCommits  EntryCommit[]
+  commitVotes   CommitVote[]
 
   @@map("users")
 }
@@ -114,6 +134,7 @@ model Membership {
   entries       Entry[]
   dayResults    DayResult[]
   compensations Compensation[]
+  entryCommits  EntryCommit[]
 
   @@index([userId, taskId])
   @@map("memberships")
@@ -195,4 +216,39 @@ model Entry {
 
   @@index([membershipId, appDate])
   @@map("entries")
+}
+
+model EntryCommit {
+  id            String       @id @default(cuid())
+  membershipId  String
+  membership    Membership   @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  requesterId   String
+  requester     User         @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+  action        CommitAction
+  targetEntryId String?
+  appDate       String
+  payload       Json
+  message       String
+  status        CommitStatus @default(PENDING)
+  resolvedAt    DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  votes         CommitVote[]
+
+  @@index([membershipId, status])
+  @@index([targetEntryId, status])
+  @@map("entry_commits")
+}
+
+model CommitVote {
+  id        String       @id @default(cuid())
+  commitId  String
+  commit    EntryCommit  @relation(fields: [commitId], references: [id], onDelete: Cascade)
+  voterId   String
+  voter     User         @relation(fields: [voterId], references: [id], onDelete: Cascade)
+  decision  VoteDecision
+  createdAt DateTime     @default(now())
+
+  @@unique([commitId, voterId])
+  @@map("commit_votes")
 }

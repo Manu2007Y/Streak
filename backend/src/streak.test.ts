@@ -183,17 +183,18 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
     });
     expect(wedResult.result).toBe('MISSED');
 
-    // Adding a brand new entry for a past date is rejected (400)
-    const lateEntry = await agent.post('/entries').send({
+    // Adding a past-day entry without a commit message is rejected (400)
+    const lateNoMsg = await agent.post('/entries').send({
       taskId,
       appDate: '2026-12-23',
       amount: 60,
     });
-    expect(lateEntry.status).toBe(400);
+    expect(lateNoMsg.status).toBe(400);
 
-    // Editing the existing Wed Dec 23 entry (10 -> 30 min) repairs Wed to COMPLETED and restores streak!
+    // Editing the existing Wed Dec 23 entry (10 -> 30 min) with a commit message repairs Wed to COMPLETED and restores streak!
     const editWed = await agent.patch(`/entries/${partialWed.body.entry.id}`).send({
       amount: 30,
+      commitMessage: 'Fixed typo in Wed Dec 23 minutes',
     });
     expect(editWed.status).toBe(200);
 
@@ -224,7 +225,9 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
     const thuEntries = await prisma.entry.findMany({
       where: { membershipId, appDate: '2026-12-24' },
     });
-    await agent.delete(`/entries/${thuEntries[0].id}`);
+    await agent
+      .delete(`/entries/${thuEntries[0].id}`)
+      .send({ commitMessage: 'Logged on wrong day' });
 
     const thuResult = await prisma.dayResult.findUniqueOrThrow({
       where: { membershipId_appDate: { membershipId, appDate: '2026-12-24' } },
