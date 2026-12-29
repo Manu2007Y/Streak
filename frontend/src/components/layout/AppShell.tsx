@@ -4,6 +4,7 @@ import {
   ClipboardList,
   Clock,
   Flame,
+  GitCommit,
   Home,
   LogOut,
   Moon,
@@ -17,7 +18,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useResetCountdown } from '../../utils/countdown';
 import { ConfirmModal } from '../ui/ConfirmModal';
 
-export type NavTab = 'home' | 'tasks' | 'leaderboard' | 'activity' | 'admin' | 'profile';
+export type NavTab = 'home' | 'tasks' | 'leaderboard' | 'activity' | 'approvals' | 'admin' | 'profile';
 
 interface AppShellProps {
   user: AuthUser;
@@ -46,6 +47,7 @@ export function AppShell({
     { id: 'tasks', label: 'Tasks' },
     { id: 'leaderboard', label: 'Leaderboard' },
     { id: 'activity', label: 'Activity' },
+    { id: 'approvals', label: 'Approvals' },
     ...(user.role === 'ADMIN' ? [{ id: 'admin' as const, label: 'Admin' }] : []),
   ];
 
@@ -159,6 +161,19 @@ export function AppShell({
             <Clock className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.75} aria-hidden="true" />
             <span>{countdown.short}</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('approvals')}
+            aria-label="Approvals"
+            className={`inline-flex items-center justify-center w-10 h-10 rounded-lg cursor-pointer ${
+              activeTab === 'approvals'
+                ? 'text-[var(--accent-jade-text)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <GitCommit className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
 
           <button
             type="button"

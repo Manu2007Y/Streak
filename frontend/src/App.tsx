@@ -8,6 +8,7 @@ import { ThemeProvider } from './theme/ThemeContext';
 
 const ActivityPage = lazy(() => import('./pages/ActivityPage').then((m) => ({ default: m.ActivityPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage })));
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })));
@@ -26,12 +27,14 @@ const tabRoutes: Record<NavTab, string> = {
   tasks: '/tasks',
   leaderboard: '/leaderboard',
   activity: '/activity',
+  approvals: '/approvals',
   admin: '/admin',
   profile: '/leaderboard',
 };
 
 function pathToTab(pathname: string): NavTab {
   if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/approvals')) return 'approvals';
   if (pathname.startsWith('/tasks')) return 'tasks';
   if (pathname.startsWith('/leaderboard')) return 'leaderboard';
   if (pathname.startsWith('/activity')) return 'activity';
@@ -74,6 +77,7 @@ function ProtectedShell() {
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/tasks/:id" element={<TaskDetailPage />} />
           <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/approvals" element={<ApprovalsPage />} />
           <Route
             path="/admin"
             element={user.role === 'ADMIN' ? <AdminPage /> : <Navigate to="/" replace />}
