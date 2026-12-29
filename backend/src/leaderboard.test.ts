@@ -102,15 +102,15 @@ describe('Phase 7: Leaderboards API, locking, and month reset', () => {
 
     expect(lbDec28.body.weekly.every((r: { wins: number }) => r.wins === 1)).toBe(true);
 
-    // Later edit to Dec 21 entry (45 -> 200 min) MUST NOT change locked Week 2 result!
+    // Later edit to Dec 21 entry (45 -> 200 min) recalculates Week 2 result
     await agent1.patch(`/entries/${e1.body.entry.id}`).send({ amount: 200 });
     const lbAfterEdit = await agent1.get(`/leaderboards/${taskId}`);
     const w2After = lbAfterEdit.body.pastWinners.find(
       (p: { periodType: string; periodKey: string }) =>
         p.periodType === 'WEEKLY' && p.periodKey === '2026-12-21',
     );
-    expect(w2After.topScore).toBe(45);
-    expect(w2After.winners).toHaveLength(2);
+    expect(w2After.topScore).toBe(200);
+    expect(w2After.winners).toHaveLength(1);
 
     // Month change: Jan 1, 2027 -> Dec 2026 locks and Jan 2027 monthly board resets to 0
     fakeNow = new Date('2027-01-01T01:00:00.000Z');

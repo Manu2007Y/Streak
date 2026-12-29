@@ -190,8 +190,8 @@ export async function closePendingDays(now: Date, userId?: string): Promise<void
 }
 
 /**
- * Reconcile an already-closed day after an entry edit or deletion.
- * If a COMPLETED day drops below dailyMinimum, downgrade to LEAVE (if available) or MISSED.
+ * Re-evaluate closed days and compensations from `appDate` forward up to yesterday
+ * after an entry edit or deletion, following the standard daily rules.
  */
 export async function reconcileClosedDayAfterEdit(
   membershipId: string,
@@ -201,45 +201,41 @@ export async function reconcileClosedDayAfterEdit(
   const today = getAppDate(now);
   if (appDate >= today) return;
 
-  const existing = await prisma.dayResult.findUnique({
-    where: { membershipId_appDate: { membershipId, appDate } },
-    include: {
-      membership: {
-        include: {
-          task: true,
-          dayResults: { orderBy: { appDate: 'asc' } },
-        },
-      },
+  const membership = await prisma.membership.findUnique({
+    where: { id: membershipId },
+    select: { id: true, userId: true },
+  });
+  if (!membership) return;
+
+  const affectedComps = await prisma.compensation.findMany({
+    where: {
+      membershipId,
+      OR: [{ missedDate: { gte: appDate } }, { targetDate: { gte: appDate } }],
     },
+    select: { missedDate: true },
   });
 
-  if (!existing || existing.result !== 'COMPLETED') return;
-
-  const m = existing.membership;
-  const totalsByDate = await getMembershipTotalsByDate(m.id, m.task.type);
-  const newTotal = totalsByDate.get(appDate) ?? 0;
-
-  if (newTotal >= m.task.dailyMinimum) return;
-
-  const leavesUsedInPeriod = countLeavesUsedInPeriod(
-    m.dayResults,
-    appDate,
-    m.task.periodWeeks,
-    appDate,
-  );
-
-  const downgraded = downgradeClosedDay({
-    currentResult: existing.result,
-    newTotal,
-    dailyMinimum: m.task.dailyMinimum,
-    leavesUsedInPeriod,
-    leavesPerPeriod: m.task.leavesPerPeriod,
-  });
-
-  if (downgraded !== existing.result) {
-    await prisma.dayResult.update({
-      where: { id: existing.id },
-      data: { result: downgraded },
-    });
+  let earliestDate = appDate;
+  for (const c of affectedComps) {
+    if (c.missedDate < earliestDate) {
+      earliestDate = c.missedDate;
+    }
   }
+
+  await prisma.$transaction([
+    prisma.compensation.deleteMany({
+      where: {
+        membershipId,
+        missedDate: { gte: earliestDate },
+      },
+    }),
+    prisma.dayResult.deleteMany({
+      where: {
+        membershipId,
+        appDate: { gte: earliestDate, lt: today },
+      },
+    }),
+  ]);
+
+  await closePendingDays(now, membership.userId);
 }

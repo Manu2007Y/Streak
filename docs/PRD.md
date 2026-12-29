@@ -31,11 +31,10 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 - A week runs Monday to Sunday. A month is the calendar month. Both change at 5:30 a.m.
 
 ## 6. Editing
-- Entries can be edited or deleted at any time, for example to fix a typo.
-- Entries can be added for past days (on or after the join date).
-- After a day closes, changes never repair a streak.
-- If an edit drops a closed day below its minimum, it becomes missed: use a leave from that period if one remains; otherwise break the streak (no compensation for it). Locked results stay unchanged.
-- Late entries count in the totals of a week or month that is still open.
+- New entries can only be added for today (not past or future dates).
+- Existing entries can be edited or deleted at any time for any day on or after the join date, for example to fix a typo.
+- When an entry from a closed day is edited or deleted, day results, leaves, compensations, and streaks are re-evaluated from that date forward up to yesterday following the normal rules (so fixing a past entry can repair a streak or refund a leave, and dropping below minimum uses a leave or breaks the streak).
+- Editing or deleting an entry from a completed week or month also recalculates that period's leaderboard totals and winners.
 - To turn an old Solved question into Optimal, log it again today. Points count today.
 
 ## 7. Daily streak
@@ -67,7 +66,7 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 - One per task, for its members only. No overall score.
 - Weekly and monthly only. No daily winner.
 - Ranked by points (DSA) or time (time-based). Ties are shared.
-- Results lock when the period ends. Each user's number of wins is shown.
+- Results lock when the period ends, and recalculate if a past entry in that period is edited or deleted (or overridden by the admin). Each user's number of wins is shown.
 - No winner if the task has one member or everyone scored 0.
 
 ## 11. My Activity

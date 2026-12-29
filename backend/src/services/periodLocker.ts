@@ -141,6 +141,98 @@ export async function lockCompletedPeriods(now: Date, taskIdFilter?: string): Pr
   }
 }
 
+/**
+ * Recalculate completed weekly/monthly PeriodResult rows that cover `appDate`
+ * after a past entry is edited, created, or deleted.
+ */
+export async function recalculateCompletedPeriodsForDate(
+  now: Date,
+  taskId: string,
+  appDate: string,
+): Promise<void> {
+  const today = getAppDate(now);
+  const lastCompletedMonday = addDays(getMondayOfWeek(today), -7);
+  const lastCompletedMonth = addMonths(today.slice(0, 7), -1);
+
+  const weekKey = getMondayOfWeek(appDate);
+  const monthKey = appDate.slice(0, 7);
+
+  const needWeekly = weekKey <= lastCompletedMonday;
+  const needMonthly = monthKey <= lastCompletedMonth;
+  if (!needWeekly && !needMonthly) return;
+
+  const task = await prisma.task.findUnique({
+    where: { id: taskId },
+    include: {
+      memberships: {
+        include: {
+          user: { select: { id: true, username: true } },
+          entries: {
+            select: { appDate: true, pointsAwarded: true, minutes: true, count: true },
+          },
+        },
+      },
+    },
+  });
+  if (!task || task.memberships.length === 0) return;
+
+  if (needWeekly) {
+    const totals = computeRangeTotals(
+      task.type,
+      task.memberships,
+      weekKey,
+      addDays(weekKey, 6),
+    );
+    const winners = determineWinners(totals);
+    await prisma.periodResult.upsert({
+      where: {
+        taskId_periodType_periodKey: {
+          taskId,
+          periodType: 'WEEKLY',
+          periodKey: weekKey,
+        },
+      },
+      update: {
+        totals: totals as unknown as object,
+        winnerIds: winners.map((w) => w.userId) as unknown as object,
+      },
+      create: {
+        taskId,
+        periodType: 'WEEKLY',
+        periodKey: weekKey,
+        totals: totals as unknown as object,
+        winnerIds: winners.map((w) => w.userId) as unknown as object,
+      },
+    });
+  }
+
+  if (needMonthly) {
+    const { start, end } = getMonthRange(monthKey);
+    const totals = computeRangeTotals(task.type, task.memberships, start, end);
+    const winners = determineWinners(totals);
+    await prisma.periodResult.upsert({
+      where: {
+        taskId_periodType_periodKey: {
+          taskId,
+          periodType: 'MONTHLY',
+          periodKey: monthKey,
+        },
+      },
+      update: {
+        totals: totals as unknown as object,
+        winnerIds: winners.map((w) => w.userId) as unknown as object,
+      },
+      create: {
+        taskId,
+        periodType: 'MONTHLY',
+        periodKey: monthKey,
+        totals: totals as unknown as object,
+        winnerIds: winners.map((w) => w.userId) as unknown as object,
+      },
+    });
+  }
+}
+
 export function computeRangeTotals(
   taskType: TaskType,
   memberships: {

@@ -6,6 +6,22 @@ import { requireAuth } from '../middleware/auth.js';
 import { getAppDate } from '../rules/clock.js';
 import { calculateDsaPoints } from '../rules/points.js';
 import { reconcileClosedDayAfterEdit } from '../services/dayCloser.js';
+import { recalculateCompletedPeriodsForDate } from '../services/periodLocker.js';
+
+async function syncAfterPastEdit(
+  membershipId: string,
+  taskId: string,
+  dates: string[],
+  currentNow: Date,
+): Promise<void> {
+  const uniqueDates = Array.from(new Set(dates)).sort();
+  if (uniqueDates.length > 0) {
+    await reconcileClosedDayAfterEdit(membershipId, uniqueDates[0], currentNow);
+  }
+  for (const d of uniqueDates) {
+    await recalculateCompletedPeriodsForDate(currentNow, taskId, d);
+  }
+}
 
 const dateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD');
 
@@ -165,6 +181,11 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
 
       if (targetDate > today) {
         res.status(400).json({ error: 'Cannot log entries for future dates' });
+        return;
+      }
+
+      if (targetDate < today) {
+        res.status(400).json({ error: 'You can only log new entries for today' });
         return;
       }
 
@@ -390,10 +411,12 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           return tx.entry.findUniqueOrThrow({ where: { id: entryId } });
         });
 
-        await reconcileClosedDayAfterEdit(existing.membershipId, existing.appDate, now());
-        if (nextDate !== existing.appDate) {
-          await reconcileClosedDayAfterEdit(existing.membershipId, nextDate, now());
-        }
+        await syncAfterPastEdit(
+          existing.membershipId,
+          task.id,
+          [existing.appDate, nextDate],
+          now(),
+        );
 
         res.json({
           entry: {
@@ -430,10 +453,12 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           },
         });
 
-        await reconcileClosedDayAfterEdit(existing.membershipId, existing.appDate, now());
-        if (nextDate !== existing.appDate) {
-          await reconcileClosedDayAfterEdit(existing.membershipId, nextDate, now());
-        }
+        await syncAfterPastEdit(
+          existing.membershipId,
+          task.id,
+          [existing.appDate, nextDate],
+          now(),
+        );
 
         res.json({
           entry: {
@@ -477,10 +502,12 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
         },
       });
 
-      await reconcileClosedDayAfterEdit(existing.membershipId, existing.appDate, now());
-      if (nextDate !== existing.appDate) {
-        await reconcileClosedDayAfterEdit(existing.membershipId, nextDate, now());
-      }
+      await syncAfterPastEdit(
+        existing.membershipId,
+        task.id,
+        [existing.appDate, nextDate],
+        now(),
+      );
 
       res.json({
         entry: {
@@ -532,7 +559,12 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
         }
       });
 
-      await reconcileClosedDayAfterEdit(existing.membershipId, existing.appDate, now());
+      await syncAfterPastEdit(
+        existing.membershipId,
+        existing.membership.taskId,
+        [existing.appDate],
+        now(),
+      );
 
       res.json({ ok: true });
     } catch (err) {

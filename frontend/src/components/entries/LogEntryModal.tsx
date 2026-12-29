@@ -442,11 +442,12 @@ export function LogEntryModal({
             <input
               id="entry-date"
               type="date"
-              min={task.joinDate ?? undefined}
+              min={isEdit ? (task.joinDate ?? undefined) : todayAppDate}
               max={todayAppDate}
+              disabled={!isEdit}
               value={appDate}
               onChange={(e) => setAppDate(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
+              className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)] disabled:opacity-70"
             />
           </div>
 

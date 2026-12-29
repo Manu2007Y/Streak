@@ -169,7 +169,12 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
       ['2026-12-22', 'LEAVE'],
     ]);
 
-    // Advance to Thu Dec 24 (Wed Dec 23 had no entry & 0 leaves left -> MISSED)
+    // On Wed Dec 23, log only 10 min (below 30 min minimum) -> closes as MISSED on Thu Dec 24
+    fakeNow = new Date('2026-12-23T01:00:00.000Z');
+    const partialWed = await agent.post('/entries').send({ taskId, amount: 10 });
+    expect(partialWed.status).toBe(201);
+
+    // Advance to Thu Dec 24 (Wed Dec 23 had only 10 min & 0 leaves left -> MISSED)
     fakeNow = new Date('2026-12-24T01:00:00.000Z');
     await closePendingDays(fakeNow, userId);
 
@@ -178,30 +183,41 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
     });
     expect(wedResult.result).toBe('MISSED');
 
-    // Late entry on Wed Dec 23 does NOT repair streak
+    // Adding a brand new entry for a past date is rejected (400)
     const lateEntry = await agent.post('/entries').send({
       taskId,
       appDate: '2026-12-23',
       amount: 60,
     });
-    expect(lateEntry.status).toBe(201);
+    expect(lateEntry.status).toBe(400);
+
+    // Editing the existing Wed Dec 23 entry (10 -> 30 min) repairs Wed to COMPLETED and restores streak!
+    const editWed = await agent.patch(`/entries/${partialWed.body.entry.id}`).send({
+      amount: 30,
+    });
+    expect(editWed.status).toBe(200);
+
+    const wedRepaired = await prisma.dayResult.findUniqueOrThrow({
+      where: { membershipId_appDate: { membershipId, appDate: '2026-12-23' } },
+    });
+    expect(wedRepaired.result).toBe('COMPLETED');
 
     const homeThu = await agent.get('/home');
     expect(homeThu.status).toBe(200);
-    expect(homeThu.body.tasks[0].dailyStreak).toBe(0);
+    expect(homeThu.body.tasks[0].dailyStreak).toBe(2);
 
-    // Log Thu Dec 24 (streak=1), Fri/Sat/Sun Dec 25..27 completed via entries
+    // Log Thu Dec 24, Fri/Sat/Sun Dec 25..27 completed via entries (streak = 6)
     for (const date of ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']) {
       fakeNow = new Date(`${date}T01:00:00.000Z`);
       await agent.post('/entries').send({ taskId, amount: 30 });
     }
 
     // Advance to Tue Dec 29 (new week starting Mon Dec 28 -> leave refilled!)
-    // Mon Dec 28 had no entry -> should use refilled leave and keep streak = 4
+    // Mon Dec 28 had no entry -> should use refilled leave and keep streak = 6
     fakeNow = new Date('2026-12-29T01:00:00.000Z');
     const homeTue = await agent.get('/home');
     expect(homeTue.status).toBe(200);
-    expect(homeTue.body.tasks[0].dailyStreak).toBe(4);
+    expect(homeTue.body.tasks[0].dailyStreak).toBe(6);
     expect(homeTue.body.tasks[0].leavesLeft).toBe(0);
 
     // Delete Thu Dec 24 entry -> closed COMPLETED day drops below min -> downgraded to MISSED (no leave left in week 1)
