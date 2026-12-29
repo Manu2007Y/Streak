@@ -68,21 +68,25 @@ export async function deleteUserSessions(userId: string): Promise<void> {
   await prisma.session.deleteMany({ where: { userId } });
 }
 
+function getCookieOptions() {
+  const isProd = process.env.NODE_ENV === 'production';
+  const sameSite: 'lax' | 'none' =
+    process.env.COOKIE_SAME_SITE === 'none' ? 'none' : 'lax';
+  return {
+    httpOnly: true,
+    sameSite,
+    secure: isProd || sameSite === 'none',
+    path: '/',
+  };
+}
+
 export function setSessionCookie(res: Response, token: string): void {
   res.cookie(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
+    ...getCookieOptions(),
     maxAge: SESSION_TTL_MS,
   });
 }
 
 export function clearSessionCookie(res: Response): void {
-  res.clearCookie(SESSION_COOKIE_NAME, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-  });
+  res.clearCookie(SESSION_COOKIE_NAME, getCookieOptions());
 }

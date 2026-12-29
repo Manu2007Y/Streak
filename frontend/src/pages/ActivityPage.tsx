@@ -1,6 +1,6 @@
 import { Download, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ApiError, apiFetch } from '../api/client';
+import { API_BASE, ApiError, apiFetch } from '../api/client';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -98,7 +98,7 @@ export function ActivityPage() {
     if (fromDate) params.set('from', fromDate);
     if (toDate) params.set('to', toDate);
     const qs = params.toString();
-    window.location.href = `/api/activity/export${qs ? `?${qs}` : ''}`;
+    window.location.href = `${API_BASE}/activity/export${qs ? `?${qs}` : ''}`;
   };
 
   const activeTaskActivity =

@@ -21,9 +21,13 @@ export function createApp(options: AppOptions = {}) {
   const app = express();
   app.set('trust proxy', 1);
 
+  const allowedOrigins = (process.env.FRONTEND_URL ?? 'http://localhost:5173')
+    .split(',')
+    .map((u) => u.trim().replace(/\/$/, ''));
+
   app.use(
     cors({
-      origin: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+      origin: allowedOrigins,
       credentials: true,
     }),
   );

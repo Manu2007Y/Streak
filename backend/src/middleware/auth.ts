@@ -62,7 +62,9 @@ export function csrfOriginCheck(req: Request, res: Response, next: NextFunction)
   }
 
   const allowedOrigins = new Set([
-    process.env.FRONTEND_URL ?? 'http://localhost:5173',
+    ...(process.env.FRONTEND_URL
+      ? process.env.FRONTEND_URL.split(',').map((u) => u.trim().replace(/\/$/, ''))
+      : ['http://localhost:5173']),
     'http://localhost:5173',
     'http://localhost:5174',
   ]);
