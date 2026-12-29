@@ -58,7 +58,7 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 - Counted in weeks.
 - A week succeeds when every day is completed, on leave or compensated, **and** the weekly target (if any) is met.
 - A failed week resets it to 0.
-- A user who joins mid-week starts the weekly streak next Monday.
+- A user who joins mid-week counts that first week toward the weekly streak: every day from the join date through Sunday must be completed, on leave, or compensated, and the weekly target (if any) must be met.
 - If Sunday is missed, the week is decided after the Monday compensation window closes.
 
 ## 10. Leaderboards

@@ -49,17 +49,20 @@ export function evaluateWeek(params: {
   taskType: TaskType;
   weeklyTarget: number | null;
 }): WeekEvaluation {
-  if (params.weekMonday < params.joinDate) {
+  const weekSunday = addDays(params.weekMonday, 6);
+  if (weekSunday < params.joinDate) {
     return 'SKIPPED_MIDWEEK';
   }
 
-  const weekSunday = addDays(params.weekMonday, 6);
   if (params.todayAppDate <= weekSunday) {
     return 'PENDING';
   }
 
   for (let i = 0; i < 7; i++) {
     const d = addDays(params.weekMonday, i);
+    if (d < params.joinDate) {
+      continue;
+    }
     const result = params.dayResultsByDate.get(d);
 
     if (result === 'COMPLETED' || result === 'LEAVE' || result === 'COMPENSATED') {
@@ -104,8 +107,7 @@ export function computeWeeklyStreak(params: {
   taskType: TaskType;
   weeklyTarget: number | null;
 }): number {
-  const joinMonday = getMondayOfWeek(params.joinDate);
-  const firstMonday = joinMonday === params.joinDate ? joinMonday : addDays(joinMonday, 7);
+  const firstMonday = getMondayOfWeek(params.joinDate);
   const currentMonday = getMondayOfWeek(params.todayAppDate);
 
   if (firstMonday > currentMonday) {

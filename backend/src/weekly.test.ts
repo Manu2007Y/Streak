@@ -88,7 +88,7 @@ describe('Phase 6: Weekly streak', () => {
     ).toBe(true);
   });
 
-  it('starts weekly streak next Monday for a mid-week joiner', () => {
+  it('counts the joining week for a mid-week joiner when remaining days and weekly target are met', () => {
     // Joined Wednesday 2026-12-16; next Monday is 2026-12-21
     const joinDate = '2026-12-16';
     const dayResults = [
@@ -104,7 +104,7 @@ describe('Phase 6: Weekly streak', () => {
       ]),
     ];
 
-    // On Mon Dec 21, partial first week does NOT count (streak = 0)
+    // On Mon Dec 21, partial first week (Dec 16..20) with Optimal Hard counts -> streak = 1
     expect(
       computeWeeklyStreak({
         joinDate,
@@ -115,20 +115,36 @@ describe('Phase 6: Weekly streak', () => {
         taskType: 'DSA',
         weeklyTarget: 1,
       }),
+    ).toBe(1);
+
+    // Partial first week WITHOUT Optimal Hard fails (streak = 0)
+    expect(
+      computeWeeklyStreak({
+        joinDate,
+        todayAppDate: '2026-12-21',
+        dayResults: dayResults.slice(0, 5),
+        compensations: [],
+        entries: [{ appDate: '2026-12-17', difficulty: 'MEDIUM', status: 'OPTIMAL', minutes: null }],
+        taskType: 'DSA',
+        weeklyTarget: 1,
+      }),
     ).toBe(0);
 
-    // On Mon Dec 28, full week Dec 21..27 succeeded -> streak = 1
+    // On Mon Dec 28, both partial week 1 and full week 2 succeeded -> streak = 2
     expect(
       computeWeeklyStreak({
         joinDate,
         todayAppDate: '2026-12-28',
         dayResults,
         compensations: [],
-        entries: [{ appDate: '2026-12-23', difficulty: 'HARD', status: 'OPTIMAL', minutes: null }],
+        entries: [
+          { appDate: '2026-12-17', difficulty: 'HARD', status: 'OPTIMAL', minutes: null },
+          { appDate: '2026-12-23', difficulty: 'HARD', status: 'OPTIMAL', minutes: null },
+        ],
         taskType: 'DSA',
         weeklyTarget: 1,
       }),
-    ).toBe(1);
+    ).toBe(2);
   });
 
   it('decides a missed Sunday after Monday compensation closes', () => {
