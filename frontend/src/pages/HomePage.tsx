@@ -53,10 +53,14 @@ interface SidebarLeaderboardRow {
 
 interface SidebarLeaderboardData {
   taskName: string;
-  taskType: 'DSA' | 'TIME';
-  taskUnit: 'POINTS' | 'MINUTES' | 'HOURS';
+  taskType: 'DSA' | 'TIME' | 'NUMBER';
+  taskUnit: 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
   weekly: SidebarLeaderboardRow[];
   monthly: SidebarLeaderboardRow[];
+}
+
+function pickSidebarTask<T extends { id: string; type: string }>(list: T[]): T | undefined {
+  return list.find((t) => t.type === 'DSA') ?? list[0];
 }
 
 export function HomePage() {
@@ -66,13 +70,17 @@ export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const cachedHome = getCached<HomeResponse>('/home');
-  const cachedFirstTaskId = cachedHome?.tasks[0]?.id;
-  const cachedLb = cachedFirstTaskId
+  const cachedSidebarTaskId = cachedHome ? pickSidebarTask(cachedHome.tasks)?.id : undefined;
+  const cachedLb = cachedSidebarTaskId
     ? getCached<{
-        task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+        task: {
+          name: string;
+          type: 'DSA' | 'TIME' | 'NUMBER';
+          unit: 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
+        };
         weekly: SidebarLeaderboardRow[];
         monthly: SidebarLeaderboardRow[];
-      }>(`/leaderboards/${cachedFirstTaskId}`)
+      }>(`/leaderboards/${cachedSidebarTaskId}`)
     : undefined;
 
   const [tasks, setTasks] = useState<HomeTaskCard[]>(cachedHome?.tasks ?? []);
@@ -104,14 +112,18 @@ export function HomePage() {
 
   const loadData = async () => {
     try {
-      const knownFirstId = tasks[0]?.id;
+      const knownSidebarId = pickSidebarTask(tasks)?.id;
       const homePromise = apiFetch<HomeResponse>('/home');
-      const lbPromise = knownFirstId
+      const lbPromise = knownSidebarId
         ? apiFetch<{
-            task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+            task: {
+              name: string;
+              type: 'DSA' | 'TIME' | 'NUMBER';
+              unit: 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
+            };
             weekly: SidebarLeaderboardRow[];
             monthly: SidebarLeaderboardRow[];
-          }>(`/leaderboards/${knownFirstId}`)
+          }>(`/leaderboards/${knownSidebarId}`)
         : null;
 
       const res = await homePromise;
@@ -120,15 +132,20 @@ export function HomePage() {
       setTodayAppDate(res.todayAppDate);
       setScoredByTask(res.scoredQuestionsByTask);
 
-      if (res.tasks.length > 0) {
+      const targetTask = pickSidebarTask(res.tasks);
+      if (targetTask) {
         const lb =
-          lbPromise && res.tasks[0].id === knownFirstId
+          lbPromise && targetTask.id === knownSidebarId
             ? await lbPromise
             : await apiFetch<{
-                task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+                task: {
+                  name: string;
+                  type: 'DSA' | 'TIME' | 'NUMBER';
+                  unit: 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
+                };
                 weekly: SidebarLeaderboardRow[];
                 monthly: SidebarLeaderboardRow[];
-              }>(`/leaderboards/${res.tasks[0].id}`);
+              }>(`/leaderboards/${targetTask.id}`);
         setSidebarBoard({
           taskName: lb.task.name,
           taskType: lb.task.type,
@@ -595,9 +612,14 @@ export function HomePage() {
 
           <Card className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Weekly Leaderboard
-              </h3>
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Weekly Leaderboard
+                </h3>
+                {sidebarBoard && (
+                  <p className="text-[11px] text-[var(--text-muted)]">{sidebarBoard.taskName}</p>
+                )}
+              </div>
 
               <div className="inline-flex p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
                 {(['weekly', 'monthly'] as const).map((p) => {
