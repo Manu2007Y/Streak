@@ -5,6 +5,7 @@ import { prisma } from '../db.js';
 import { hashPassword } from '../auth/password.js';
 import { deleteUserSessions } from '../auth/session.js';
 import { requireAdmin } from '../middleware/auth.js';
+import { calculateDsaPoints, getEntryValue } from '../rules/points.js';
 
 const createUserSchema = z.object({
   username: z
@@ -34,10 +35,24 @@ const resetPasswordSchema = z.object({
 
 const updateTaskSchema = z.object({
   name: z.string().trim().min(2).max(60).optional(),
-  dailyMinimum: z.number().int().positive().max(10000).optional(),
-  weeklyTarget: z.number().int().positive().max(10000).nullable().optional(),
+  unit: z.enum(['POINTS', 'MINUTES', 'HOURS', 'COUNT']).optional(),
+  dailyMinimum: z.number().int().positive().max(100000).optional(),
+  weeklyTarget: z.number().int().positive().max(100000).nullable().optional(),
   leavesPerPeriod: z.number().int().min(0).max(14).optional(),
   periodWeeks: z.number().int().min(1).max(12).optional(),
+});
+
+const createEntrySchema = z.object({
+  membershipId: z.string().min(1),
+  appDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  questionNumber: z.number().int().positive().nullable().optional(),
+  difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).nullable().optional(),
+  status: z.enum(['OPTIMAL', 'SOLVED']).nullable().optional(),
+  minutes: z.number().int().min(0).max(1440).nullable().optional(),
+  count: z.number().int().min(0).max(100000).nullable().optional(),
+  pointsAwarded: z.number().int().min(0).max(100).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  syncDayResult: z.boolean().optional().default(true),
 });
 
 const updateEntrySchema = z.object({
@@ -48,6 +63,24 @@ const updateEntrySchema = z.object({
   minutes: z.number().int().min(0).max(1440).nullable().optional(),
   count: z.number().int().min(0).max(100000).nullable().optional(),
   pointsAwarded: z.number().int().min(0).max(100).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  syncDayResult: z.boolean().optional(),
+});
+
+const addMembershipSchema = z.object({
+  userId: z.string().min(1),
+  taskId: z.string().min(1),
+  joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+const updateMembershipSchema = z.object({
+  joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  leaveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+});
+
+const overrideCompensationSchema = z.object({
+  state: z.enum(['OFFERED', 'ACTIVE', 'SUCCEEDED', 'FAILED']).optional(),
+  streakBefore: z.number().int().min(0).optional(),
 });
 
 const overrideDayResultSchema = z.object({
@@ -76,6 +109,33 @@ async function recordAudit(
       targetId,
       details: details as Prisma.InputJsonValue,
     },
+  });
+}
+
+async function syncDayResultForDate(
+  tx: Prisma.TransactionClient,
+  membershipId: string,
+  appDate: string,
+) {
+  const membership = await tx.membership.findUnique({
+    where: { id: membershipId },
+    include: { task: true },
+  });
+  if (!membership) return;
+
+  const entries = await tx.entry.findMany({
+    where: { membershipId, appDate },
+    select: { pointsAwarded: true, minutes: true, count: true },
+  });
+  const total = entries.reduce(
+    (sum, e) => sum + getEntryValue(membership.task.type, e),
+    0,
+  );
+  const status = total >= membership.task.dailyMinimum ? 'COMPLETED' : 'MISSED';
+  await tx.dayResult.upsert({
+    where: { membershipId_appDate: { membershipId, appDate } },
+    update: { result: status },
+    create: { membershipId, appDate, result: status },
   });
 }
 
@@ -225,6 +285,39 @@ adminRouter.post('/users/:id/reset-password', async (req, res, next) => {
   }
 });
 
+adminRouter.delete('/users/:id', async (req, res, next) => {
+  try {
+    const userId = String(req.params.id);
+    if (userId === req.user!.id) {
+      res.status(400).json({ error: 'You cannot delete your own admin account' });
+      return;
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.updateMany({
+        where: { creatorId: userId },
+        data: { creatorId: req.user!.id },
+      });
+      await tx.auditLog.deleteMany({ where: { adminId: userId } });
+      await tx.user.delete({ where: { id: userId } });
+      await recordAudit(tx, req.user!.id, 'USER_DELETE', 'USER', userId, {
+        username: existing.username,
+        role: existing.role,
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // --- Tasks ---
 
 adminRouter.get('/tasks', async (_req, res, next) => {
@@ -288,12 +381,140 @@ adminRouter.patch('/tasks/:id', async (req, res, next) => {
   }
 });
 
+adminRouter.delete('/tasks/:id', async (req, res, next) => {
+  try {
+    const taskId = String(req.params.id);
+    const existing = await prisma.task.findUnique({ where: { id: taskId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.delete({ where: { id: taskId } });
+      await recordAudit(tx, req.user!.id, 'TASK_DELETE', 'TASK', taskId, {
+        name: existing.name,
+        type: existing.type,
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- Memberships ---
+
+adminRouter.get('/memberships', async (_req, res, next) => {
+  try {
+    const memberships = await prisma.membership.findMany({
+      orderBy: [{ createdAt: 'desc' }],
+      include: {
+        user: { select: { id: true, username: true } },
+        task: { select: { id: true, name: true, type: true, unit: true } },
+      },
+    });
+    res.json({ memberships });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/memberships', async (req, res, next) => {
+  try {
+    const parsed = addMembershipSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid membership input' });
+      return;
+    }
+
+    const { userId, taskId } = parsed.data;
+    const joinDate = parsed.data.joinDate ?? new Date().toISOString().slice(0, 10);
+
+    const existing = await prisma.membership.findFirst({
+      where: { userId, taskId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const membership = await prisma.$transaction(async (tx) => {
+      const saved = existing
+        ? await tx.membership.update({
+            where: { id: existing.id },
+            data: { leaveDate: null, ...(parsed.data.joinDate ? { joinDate } : {}) },
+          })
+        : await tx.membership.create({
+            data: { userId, taskId, joinDate },
+          });
+
+      await recordAudit(tx, req.user!.id, 'MEMBERSHIP_ADD', 'MEMBERSHIP', saved.id, {
+        userId,
+        taskId,
+        joinDate: saved.joinDate,
+      });
+      return saved;
+    });
+
+    res.status(201).json({ membership });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/memberships/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const parsed = updateMembershipSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid membership update' });
+      return;
+    }
+
+    const existing = await prisma.membership.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Membership not found' });
+      return;
+    }
+
+    const membership = await prisma.$transaction(async (tx) => {
+      const updated = await tx.membership.update({
+        where: { id },
+        data: parsed.data,
+      });
+      await recordAudit(tx, req.user!.id, 'MEMBERSHIP_UPDATE', 'MEMBERSHIP', id, {
+        before: { joinDate: existing.joinDate, leaveDate: existing.leaveDate },
+        after: { joinDate: updated.joinDate, leaveDate: updated.leaveDate },
+      });
+      return updated;
+    });
+
+    res.json({ membership });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // --- Entries ---
 
-adminRouter.get('/entries', async (_req, res, next) => {
+adminRouter.get('/entries', async (req, res, next) => {
   try {
+    const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : undefined;
+    const taskId = typeof req.query.taskId === 'string' && req.query.taskId ? req.query.taskId : undefined;
+    const appDate = typeof req.query.appDate === 'string' && req.query.appDate ? req.query.appDate : undefined;
+
     const entries = await prisma.entry.findMany({
-      take: 100,
+      where: {
+        ...(appDate ? { appDate } : {}),
+        ...(userId || taskId
+          ? {
+              membership: {
+                ...(userId ? { userId } : {}),
+                ...(taskId ? { taskId } : {}),
+              },
+            }
+          : {}),
+      },
+      take: 150,
       orderBy: [{ appDate: 'desc' }, { createdAt: 'desc' }],
       include: {
         membership: {
@@ -305,6 +526,78 @@ adminRouter.get('/entries', async (_req, res, next) => {
       },
     });
     res.json({ entries });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/entries', async (req, res, next) => {
+  try {
+    const parsed = createEntrySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid entry input' });
+      return;
+    }
+
+    const {
+      membershipId,
+      appDate,
+      questionNumber,
+      difficulty,
+      status,
+      minutes,
+      count,
+      notes,
+      syncDayResult,
+    } = parsed.data;
+
+    const membership = await prisma.membership.findUnique({
+      where: { id: membershipId },
+      include: { task: true },
+    });
+    if (!membership) {
+      res.status(404).json({ error: 'Membership not found' });
+      return;
+    }
+
+    let pointsAwarded = parsed.data.pointsAwarded ?? 0;
+    if (membership.task.type === 'DSA' && parsed.data.pointsAwarded === undefined) {
+      if (difficulty && status) {
+        pointsAwarded = calculateDsaPoints(difficulty, status, false);
+      }
+    }
+
+    const entry = await prisma.$transaction(async (tx) => {
+      const created = await tx.entry.create({
+        data: {
+          membershipId,
+          appDate,
+          questionNumber: questionNumber ?? null,
+          difficulty: difficulty ?? null,
+          status: status ?? null,
+          minutes: minutes ?? null,
+          count: count ?? null,
+          pointsAwarded,
+          notes: notes ?? null,
+        },
+      });
+
+      if (syncDayResult) {
+        await syncDayResultForDate(tx, membershipId, appDate);
+      }
+
+      await recordAudit(tx, req.user!.id, 'ENTRY_CREATE', 'ENTRY', created.id, {
+        membershipId,
+        appDate,
+        pointsAwarded: created.pointsAwarded,
+        minutes: created.minutes,
+        count: created.count,
+        syncDayResult,
+      });
+      return created;
+    });
+
+    res.status(201).json({ entry });
   } catch (err) {
     next(err);
   }
@@ -325,21 +618,35 @@ adminRouter.patch('/entries/:id', async (req, res, next) => {
       return;
     }
 
+    const { syncDayResult, ...entryUpdates } = parsed.data;
+
     const updated = await prisma.$transaction(async (tx) => {
       const entry = await tx.entry.update({
         where: { id: entryId },
-        data: parsed.data,
+        data: entryUpdates,
       });
+
+      if (syncDayResult) {
+        await syncDayResultForDate(tx, entry.membershipId, entry.appDate);
+        if (existing.appDate !== entry.appDate) {
+          await syncDayResultForDate(tx, entry.membershipId, existing.appDate);
+        }
+      }
+
       await recordAudit(tx, req.user!.id, 'ENTRY_UPDATE', 'ENTRY', entryId, {
         before: {
           appDate: existing.appDate,
           pointsAwarded: existing.pointsAwarded,
           minutes: existing.minutes,
+          count: existing.count,
+          notes: existing.notes,
         },
         after: {
           appDate: entry.appDate,
           pointsAwarded: entry.pointsAwarded,
           minutes: entry.minutes,
+          count: entry.count,
+          notes: entry.notes,
         },
       });
       return entry;
@@ -378,15 +685,15 @@ adminRouter.delete('/entries/:id', async (req, res, next) => {
 
 adminRouter.get('/results', async (_req, res, next) => {
   try {
-    const [dayResults, periodResults, memberships] = await Promise.all([
+    const [dayResults, periodResults, memberships, compensations, users] = await Promise.all([
       prisma.dayResult.findMany({
-        take: 100,
+        take: 150,
         orderBy: { appDate: 'desc' },
         include: {
           membership: {
             include: {
-              user: { select: { username: true } },
-              task: { select: { name: true } },
+              user: { select: { id: true, username: true } },
+              task: { select: { id: true, name: true } },
             },
           },
         },
@@ -402,12 +709,108 @@ adminRouter.get('/results', async (_req, res, next) => {
         where: { leaveDate: null },
         include: {
           user: { select: { id: true, username: true } },
-          task: { select: { id: true, name: true } },
+          task: { select: { id: true, name: true, type: true, unit: true } },
         },
+      }),
+      prisma.compensation.findMany({
+        take: 100,
+        orderBy: { missedDate: 'desc' },
+        include: {
+          membership: {
+            include: {
+              user: { select: { id: true, username: true } },
+              task: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+      prisma.user.findMany({
+        select: { id: true, username: true },
+        orderBy: { username: 'asc' },
       }),
     ]);
 
-    res.json({ dayResults, periodResults, memberships });
+    res.json({ dayResults, periodResults, memberships, compensations, users });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.delete('/day-results/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const existing = await prisma.dayResult.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Day result not found' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.dayResult.delete({ where: { id } });
+      await recordAudit(tx, req.user!.id, 'DAY_RESULT_DELETE', 'DAY_RESULT', id, {
+        membershipId: existing.membershipId,
+        appDate: existing.appDate,
+        result: existing.result,
+      });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/compensations/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const parsed = overrideCompensationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid compensation override' });
+      return;
+    }
+
+    const existing = await prisma.compensation.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Compensation not found' });
+      return;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const comp = await tx.compensation.update({
+        where: { id },
+        data: parsed.data,
+      });
+      await recordAudit(tx, req.user!.id, 'COMPENSATION_OVERRIDE', 'COMPENSATION', id, {
+        before: { state: existing.state, streakBefore: existing.streakBefore },
+        after: { state: comp.state, streakBefore: comp.streakBefore },
+      });
+      return comp;
+    });
+
+    res.json({ compensation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.delete('/compensations/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const existing = await prisma.compensation.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'Compensation not found' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.compensation.delete({ where: { id } });
+      await recordAudit(tx, req.user!.id, 'COMPENSATION_DELETE', 'COMPENSATION', id, {
+        membershipId: existing.membershipId,
+        missedDate: existing.missedDate,
+      });
+    });
+
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

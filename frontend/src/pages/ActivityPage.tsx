@@ -1,6 +1,7 @@
 import { Download, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { API_BASE, ApiError, apiFetch, getCached } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -51,6 +52,11 @@ function toPillStatus(status: ActivityDayStatus): DayStatus {
 }
 
 export function ActivityPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const [adminUsers, setAdminUsers] = useState<{ id: string; username: string }[]>([]);
+  const [targetUserId, setTargetUserId] = useState<string>(user?.id ?? '');
+
   const cachedActivity = getCached<ActivityResponse>('/activity');
   const [data, setData] = useState<ActivityResponse | null>(cachedActivity ?? null);
   const [selectedTaskId, setSelectedTaskId] = useState<string>(
@@ -65,8 +71,16 @@ export function ActivityPage() {
   const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const loadActivity = async (from = fromDate, to = toDate) => {
+  useEffect(() => {
+    if (!isAdmin) return;
+    apiFetch<{ users: { id: string; username: string }[] }>('/admin/users')
+      .then((res) => setAdminUsers(res.users))
+      .catch(() => {});
+  }, [isAdmin]);
+
+  const loadActivity = async (from = fromDate, to = toDate, uid = targetUserId) => {
     const params = new URLSearchParams();
+    if (isAdmin && uid && uid !== user?.id) params.set('userId', uid);
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     const qs = params.toString();
@@ -98,11 +112,15 @@ export function ActivityPage() {
   useEffect(() => {
     void loadActivity();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromDate, toDate]);
+  }, [fromDate, toDate, targetUserId]);
 
   const handleDelete = async (entryId: string) => {
     try {
-      await apiFetch(`/entries/${entryId}`, { method: 'DELETE' });
+      const endpoint =
+        isAdmin && targetUserId && targetUserId !== user?.id
+          ? `/admin/entries/${entryId}`
+          : `/entries/${entryId}`;
+      await apiFetch(endpoint, { method: 'DELETE' });
       setConfirmDeleteId(null);
       await loadActivity();
     } catch (err) {
@@ -115,6 +133,7 @@ export function ActivityPage() {
     setError(null);
     try {
       const params = new URLSearchParams();
+      if (isAdmin && targetUserId && targetUserId !== user?.id) params.set('userId', targetUserId);
       if (fromDate) params.set('from', fromDate);
       if (toDate) params.set('to', toDate);
       const qs = params.toString();
@@ -172,14 +191,30 @@ export function ActivityPage() {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          onClick={handleDownloadHtml}
-          disabled={downloading || !data || data.tasks.length === 0}
-        >
-          <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>{downloading ? 'Downloading...' : 'Download Report (.html)'}</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && adminUsers.length > 0 && (
+            <select
+              aria-label="Inspect user activity"
+              value={targetUserId}
+              onChange={(e) => setTargetUserId(e.target.value)}
+              className="h-11 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--text-primary)]"
+            >
+              {adminUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.id === user?.id ? `${u.username} (You)` : u.username}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button
+            variant="outline"
+            onClick={handleDownloadHtml}
+            disabled={downloading || !data || data.tasks.length === 0}
+          >
+            <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>{downloading ? 'Downloading...' : 'Download Report (.html)'}</span>
+          </Button>
+        </div>
       </div>
 
       {error && (

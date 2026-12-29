@@ -133,7 +133,31 @@ describe('Phase 9: Admin tools & audit log', () => {
     const delEntry = await adminAgent.delete(`/admin/entries/${entryId}`);
     expect(delEntry.status).toBe(200);
 
-    // Check audit log has all 8 actions
+    // 9. Admin creates an entry for user on a past date & syncs DayResult
+    const createEntry = await adminAgent.post('/admin/entries').send({
+      membershipId: membership.id,
+      appDate: '2026-12-19',
+      minutes: 50,
+      notes: 'Admin backfilled',
+      syncDayResult: true,
+    });
+    expect(createEntry.status).toBe(201);
+    const syncedDay = await prisma.dayResult.findUniqueOrThrow({
+      where: { membershipId_appDate: { membershipId: membership.id, appDate: '2026-12-19' } },
+    });
+    expect(syncedDay.result).toBe('COMPLETED');
+
+    // 10. Admin clears day result, deletes task, deletes user
+    const delDay = await adminAgent.delete(`/admin/day-results/${syncedDay.id}`);
+    expect(delDay.status).toBe(200);
+
+    const delTask = await adminAgent.delete(`/admin/tasks/${taskId}`);
+    expect(delTask.status).toBe(200);
+
+    const delUser = await adminAgent.delete(`/admin/users/${userId}`);
+    expect(delUser.status).toBe(200);
+
+    // Check audit log has all actions
     const auditRes = await adminAgent.get('/admin/audit-log');
     expect(auditRes.status).toBe(200);
     const actions = (auditRes.body.logs as { action: string }[]).map((l) => l.action);
@@ -148,6 +172,10 @@ describe('Phase 9: Admin tools & audit log', () => {
         'DAY_RESULT_OVERRIDE',
         'PERIOD_RESULT_OVERRIDE',
         'ENTRY_DELETE',
+        'ENTRY_CREATE',
+        'DAY_RESULT_DELETE',
+        'TASK_DELETE',
+        'USER_DELETE',
       ]),
     );
   });
