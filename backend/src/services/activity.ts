@@ -52,11 +52,15 @@ export function formatTimeUnit(
   if (unit === 'COUNT') {
     return `${value}`;
   }
-  if (unit === 'HOURS') {
-    const hrs = Number((value / 60).toFixed(2));
-    return `${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`;
+  const hrs = Math.floor(value / 60);
+  const mins = value % 60;
+  if (hrs > 0 && mins > 0) {
+    return `${hrs} hr ${mins} min`;
   }
-  return `${value} min`;
+  if (hrs > 0) {
+    return `${hrs} hr`;
+  }
+  return `${mins} min`;
 }
 
 export async function getUserActivity(
