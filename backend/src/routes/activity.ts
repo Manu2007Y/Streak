@@ -1,6 +1,7 @@
 import { Router, type Request } from 'express';
+import { prisma } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
-import { buildActivityWorkbook, getUserActivity } from '../services/activity.js';
+import { buildActivityHtmlReport, getUserActivity } from '../services/activity.js';
 
 function resolveTargetUserId(req: Request): { targetUserId: string } | { errorStatus: 403 } {
   const requestedUserId =
@@ -50,19 +51,26 @@ export function createActivityRouter(now: () => Date = () => new Date()) {
       const from = typeof req.query.from === 'string' && req.query.from ? req.query.from : undefined;
       const to = typeof req.query.to === 'string' && req.query.to ? req.query.to : undefined;
 
-      const data = await getUserActivity(resolved.targetUserId, now(), { taskId, from, to });
-      const workbook = await buildActivityWorkbook(data.tasks);
-      const buffer = await workbook.xlsx.writeBuffer();
+      const [data, targetUser] = await Promise.all([
+        getUserActivity(resolved.targetUserId, now(), { taskId, from, to }),
+        prisma.user.findUnique({
+          where: { id: resolved.targetUserId },
+          select: { username: true },
+        }),
+      ]);
 
-      res.setHeader(
-        'Content-Type',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      );
+      const html = buildActivityHtmlReport({
+        username: targetUser?.username ?? req.user!.username,
+        todayAppDate: data.todayAppDate,
+        tasks: data.tasks,
+      });
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="streak-activity-${data.todayAppDate}.xlsx"`,
+        `attachment; filename="streak-activity-${data.todayAppDate}.html"`,
       );
-      res.send(Buffer.from(buffer));
+      res.send(html);
     } catch (err) {
       next(err);
     }

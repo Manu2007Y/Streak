@@ -11,17 +11,19 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 ## 3. Tasks
 - One user creates a task. Others join it and get the same rules.
 - Rules are locked after creation. Only the admin can change them.
-- The creator sets: name, type (DSA or time-based), daily minimum and leave allowance.
-- Time-based: the creator chooses minutes or hours. Weekly target is optional, and means at least one day in the week with that much time.
+- The creator sets: name, type (DSA, time-based or number-based), daily minimum and leave allowance.
+- Time-based: the creator chooses minutes or hours. No weekly target.
+- Number-based: the creator sets a daily minimum number (count) and leave allowance. No weekly target.
 - DSA: daily minimum in points (for example 2). Weekly target of 1 Optimal Hard question is always on.
 - On re-joining a task after leaving, streaks start fresh, old history is kept, and already-scored question numbers earn no points again.
 
 ## 4. Entries
-- DSA: question number, difficulty, status.
+- DSA: question number, difficulty, status, optional notes, optional image.
 - Points: Easy 1, Medium 2, Hard 3.
 - Status is **Optimal** (earns points) or **Solved** (recorded, 0 points).
 - A question number earns points only once per user per task.
 - Time-based: time spent. Several entries in a day add up.
+- Number-based: numeric amount. Several entries in a day add up.
 - No entries are allowed for dates before the user's join date.
 
 ## 5. Days, weeks, months
@@ -70,9 +72,10 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 
 ## 11. My Activity
 - View history per task from day one, with date filters.
-- Download as Excel (.xlsx), one sheet per task.
-- DSA columns: date, question number, difficulty, status, points, day status.
+- Download as a standalone HTML report (.html), one table section per task.
+- DSA columns: date, question number, difficulty, status, notes, image, points, day status.
 - Time columns: date, time spent, daily minimum, day status.
+- Number columns: date, amount, daily minimum, day status.
 - Day status: completed, leave, compensated, missed or in progress.
 - Users download only their own data. The admin can download anyone's.
 - History stays available after leaving a task.

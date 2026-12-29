@@ -1,5 +1,6 @@
 import { prisma } from '../db.js';
 import { addDays, getAppDate, listDatesInclusive } from '../rules/clock.js';
+import { getEntryValue, type TaskType } from '../rules/points.js';
 import {
   computeDailyStreak,
   countLeavesUsedInPeriod,
@@ -10,19 +11,19 @@ import {
   type DayStatus,
 } from '../rules/streak.js';
 
-/** Sum points (DSA) or minutes (TIME) per appDate for a membership. */
+/** Sum points (DSA), minutes (TIME), or count (NUMBER) per appDate for a membership. */
 async function getMembershipTotalsByDate(
   membershipId: string,
-  taskType: 'DSA' | 'TIME',
+  taskType: TaskType,
 ): Promise<Map<string, number>> {
   const entries = await prisma.entry.findMany({
     where: { membershipId },
-    select: { appDate: true, pointsAwarded: true, minutes: true },
+    select: { appDate: true, pointsAwarded: true, minutes: true, count: true },
   });
 
   const totals = new Map<string, number>();
   for (const e of entries) {
-    const val = taskType === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0);
+    const val = getEntryValue(taskType, e);
     totals.set(e.appDate, (totals.get(e.appDate) ?? 0) + val);
   }
   return totals;

@@ -1,5 +1,5 @@
-export type TaskType = 'DSA' | 'TIME';
-export type TaskUnit = 'POINTS' | 'MINUTES' | 'HOURS';
+export type TaskType = 'DSA' | 'TIME' | 'NUMBER';
+export type TaskUnit = 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
 
 export interface TaskSummary {
   id: string;
@@ -25,6 +25,9 @@ export function formatAmount(value: number, type: TaskType, unit: TaskUnit): str
   if (type === 'DSA') {
     return `${value} ${value === 1 ? 'pt' : 'pts'}`;
   }
+  if (type === 'NUMBER' || unit === 'COUNT') {
+    return `${value}`;
+  }
   if (unit === 'HOURS') {
     const hrs = Number((value / 60).toFixed(2));
     return `${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`;
@@ -32,12 +35,9 @@ export function formatAmount(value: number, type: TaskType, unit: TaskUnit): str
   return `${value} min`;
 }
 
-export function formatWeeklyTarget(task: Pick<TaskSummary, 'type' | 'unit' | 'weeklyTarget'>): string {
+export function formatWeeklyTarget(task: Pick<TaskSummary, 'type'>): string {
   if (task.type === 'DSA') {
     return '1 Optimal Hard / wk';
   }
-  if (task.weeklyTarget == null) {
-    return 'No weekly target';
-  }
-  return `${formatAmount(task.weeklyTarget, task.type, task.unit)} day / wk`;
+  return 'No weekly target';
 }

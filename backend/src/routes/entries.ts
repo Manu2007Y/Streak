@@ -9,13 +9,24 @@ import { reconcileClosedDayAfterEdit } from '../services/dayCloser.js';
 
 const dateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD');
 
+const imageDataSchema = z
+  .string()
+  .max(2_500_000, 'Image is too large (max ~1.8 MB)')
+  .refine((v) => v.startsWith('data:image/'), 'Invalid image format')
+  .nullable()
+  .optional();
+
+const notesSchema = z.string().trim().max(2000, 'Notes must be at most 2000 characters').nullable().optional();
+
 const createEntrySchema = z.object({
   taskId: z.string().min(1),
   appDate: dateStringSchema.optional(),
   questionNumber: z.number().int().positive().max(100000).optional(),
   difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).optional(),
   status: z.enum(['OPTIMAL', 'SOLVED']).optional(),
-  amount: z.number().positive().max(1440).optional(),
+  notes: notesSchema,
+  imageData: imageDataSchema,
+  amount: z.number().positive().max(100000).optional(),
 });
 
 const updateEntrySchema = z.object({
@@ -23,7 +34,9 @@ const updateEntrySchema = z.object({
   questionNumber: z.number().int().positive().max(100000).optional(),
   difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).optional(),
   status: z.enum(['OPTIMAL', 'SOLVED']).optional(),
-  amount: z.number().positive().max(1440).optional(),
+  notes: notesSchema,
+  imageData: imageDataSchema,
+  amount: z.number().positive().max(100000).optional(),
 });
 
 async function recomputeQuestionPoints(
@@ -119,7 +132,10 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           questionNumber: e.questionNumber,
           difficulty: e.difficulty,
           status: e.status,
+          notes: e.notes,
+          imageData: e.imageData,
           minutes: e.minutes,
+          count: e.count,
           pointsAwarded: e.pointsAwarded,
           createdAt: e.createdAt,
         })),
@@ -185,6 +201,8 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
               questionNumber: qNum,
               difficulty: diff,
               status: stat,
+              notes: data.notes ?? null,
+              imageData: data.imageData ?? null,
               pointsAwarded: 0,
             },
           });
@@ -201,8 +219,49 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
             questionNumber: created.questionNumber,
             difficulty: created.difficulty,
             status: created.status,
+            notes: created.notes,
+            imageData: created.imageData,
             minutes: created.minutes,
+            count: created.count,
             pointsAwarded: created.pointsAwarded,
+          },
+        });
+        return;
+      }
+
+      if (task.type === 'NUMBER') {
+        if (data.amount == null || data.amount <= 0) {
+          res.status(400).json({ error: 'Number amount is required' });
+          return;
+        }
+        const count = Math.round(data.amount);
+        if (count < 1) {
+          res.status(400).json({ error: 'Amount must be at least 1' });
+          return;
+        }
+
+        const created = await prisma.entry.create({
+          data: {
+            membershipId: membership.id,
+            appDate: targetDate,
+            count,
+            pointsAwarded: 0,
+          },
+        });
+
+        res.status(201).json({
+          entry: {
+            id: created.id,
+            taskId: task.id,
+            appDate: created.appDate,
+            questionNumber: null,
+            difficulty: null,
+            status: null,
+            notes: null,
+            imageData: null,
+            minutes: null,
+            count: created.count,
+            pointsAwarded: 0,
           },
         });
         return;
@@ -238,7 +297,10 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           questionNumber: null,
           difficulty: null,
           status: null,
+          notes: null,
+          imageData: null,
           minutes: created.minutes,
+          count: null,
           pointsAwarded: 0,
         },
       });
@@ -304,6 +366,8 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
               questionNumber: nextQ,
               difficulty: nextDiff,
               status: nextStatus,
+              ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
+              ...(parsed.data.imageData !== undefined ? { imageData: parsed.data.imageData } : {}),
             },
           });
 
@@ -332,8 +396,51 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
             questionNumber: updated.questionNumber,
             difficulty: updated.difficulty,
             status: updated.status,
+            notes: updated.notes,
+            imageData: updated.imageData,
             minutes: updated.minutes,
+            count: updated.count,
             pointsAwarded: updated.pointsAwarded,
+          },
+        });
+        return;
+      }
+
+      if (task.type === 'NUMBER') {
+        const nextCount =
+          parsed.data.amount != null ? Math.round(parsed.data.amount) : existing.count;
+
+        if (!nextCount || nextCount < 1) {
+          res.status(400).json({ error: 'Amount must be at least 1' });
+          return;
+        }
+
+        const updated = await prisma.entry.update({
+          where: { id: entryId },
+          data: {
+            appDate: nextDate,
+            count: nextCount,
+          },
+        });
+
+        await reconcileClosedDayAfterEdit(existing.membershipId, existing.appDate, now());
+        if (nextDate !== existing.appDate) {
+          await reconcileClosedDayAfterEdit(existing.membershipId, nextDate, now());
+        }
+
+        res.json({
+          entry: {
+            id: updated.id,
+            taskId: task.id,
+            appDate: updated.appDate,
+            questionNumber: null,
+            difficulty: null,
+            status: null,
+            notes: null,
+            imageData: null,
+            minutes: null,
+            count: updated.count,
+            pointsAwarded: 0,
           },
         });
         return;
@@ -373,7 +480,10 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           questionNumber: null,
           difficulty: null,
           status: null,
+          notes: null,
+          imageData: null,
           minutes: updated.minutes,
+          count: null,
           pointsAwarded: 0,
         },
       });

@@ -1,5 +1,5 @@
-import { AlertTriangle, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { AlertTriangle, ImagePlus, Trash2, X } from 'lucide-react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import {
   type DsaDifficulty,
@@ -25,6 +25,42 @@ const DIFF_POINTS: Record<DsaDifficulty, number> = {
   HARD: 3,
 };
 
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const maxDim = 1200;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function LogEntryModal({
   task,
   todayAppDate,
@@ -35,6 +71,7 @@ export function LogEntryModal({
 }: LogEntryModalProps) {
   const isEdit = Boolean(initialEntry);
   const isDsa = task.type === 'DSA';
+  const isNumber = task.type === 'NUMBER';
 
   const [appDate, setAppDate] = useState(initialEntry?.appDate ?? todayAppDate);
   const [questionNumber, setQuestionNumber] = useState(
@@ -44,14 +81,19 @@ export function LogEntryModal({
     initialEntry?.difficulty ?? 'MEDIUM',
   );
   const [status, setStatus] = useState<DsaStatus>(initialEntry?.status ?? 'OPTIMAL');
+  const [notes, setNotes] = useState(initialEntry?.notes ?? '');
+  const [imageData, setImageData] = useState<string | null>(initialEntry?.imageData ?? null);
 
-  const initialTimeAmount =
-    initialEntry?.minutes != null
+  const initialAmount = isNumber
+    ? initialEntry?.count != null
+      ? String(initialEntry.count)
+      : ''
+    : initialEntry?.minutes != null
       ? task.unit === 'HOURS'
         ? String(Number((initialEntry.minutes / 60).toFixed(2)))
         : String(initialEntry.minutes)
       : '';
-  const [amount, setAmount] = useState(initialTimeAmount);
+  const [amount, setAmount] = useState(initialAmount);
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -69,6 +111,18 @@ export function LogEntryModal({
   const previewPoints =
     status !== 'OPTIMAL' || isRepeatQuestion ? 0 : DIFF_POINTS[difficulty];
 
+  const handleImageSelect = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setImageData(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load image');
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -82,6 +136,8 @@ export function LogEntryModal({
             questionNumber: Number(questionNumber),
             difficulty,
             status,
+            notes: notes.trim() ? notes.trim() : null,
+            imageData: imageData ?? null,
           }
         : {
             ...(isEdit ? {} : { taskId: task.id }),
@@ -226,7 +282,84 @@ export function LogEntryModal({
                   <span>Already scored &mdash; this question will log for 0 pts.</span>
                 </div>
               )}
+
+              {/* Optional Notes */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="dsa-notes"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Notes <span className="text-[var(--text-muted)]">(optional)</span>
+                </label>
+                <textarea
+                  id="dsa-notes"
+                  rows={2}
+                  maxLength={2000}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Write your notes (approach, time/space complexity)..."
+                  className="w-full px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent-jade)] resize-y"
+                />
+              </div>
+
+              {/* Optional Image Upload */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                  Image <span className="text-[var(--text-muted)]">(optional)</span>
+                </span>
+
+                {imageData ? (
+                  <div className="relative rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 flex items-center justify-between gap-3">
+                    <img
+                      src={imageData}
+                      alt="Uploaded preview"
+                      className="w-16 h-16 object-cover rounded-lg border border-[var(--border-subtle)]"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setImageData(null)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Remove</span>
+                    </Button>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-center gap-2 min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-dashed border-[var(--border-strong)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors">
+                    <ImagePlus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Upload image</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageSelect}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
+              </div>
             </>
+          ) : isNumber ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="number-amount"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Amount (count)
+              </label>
+              <input
+                id="number-amount"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                required
+                autoFocus
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="e.g. 10"
+                className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
+              />
+            </div>
           ) : (
             <div className="space-y-1.5">
               <label

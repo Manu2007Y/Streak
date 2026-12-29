@@ -17,7 +17,6 @@ import {
   formatWeeklyTarget,
   type TaskSummary,
   type TaskType,
-  type TaskUnit,
 } from '../types/tasks';
 
 export function TasksPage() {
@@ -32,7 +31,6 @@ export function TasksPage() {
   const [type, setType] = useState<TaskType>('DSA');
   const [timeUnit, setTimeUnit] = useState<'MINUTES' | 'HOURS'>('MINUTES');
   const [dailyMinimum, setDailyMinimum] = useState('2');
-  const [weeklyTarget, setWeeklyTarget] = useState('');
   const [leavesPerPeriod, setLeavesPerPeriod] = useState('2');
   const [periodWeeks, setPeriodWeeks] = useState('4');
   const [creating, setCreating] = useState(false);
@@ -86,19 +84,19 @@ export function TasksPage() {
     setCreating(true);
 
     const minNum = Number(dailyMinimum);
-    const weeklyNum = type === 'TIME' && weeklyTarget.trim() !== '' ? Number(weeklyTarget) : null;
     const leavesNum = Number(leavesPerPeriod);
     const weeksNum = Number(periodWeeks);
 
     try {
+      const unit =
+        type === 'DSA' ? 'POINTS' : type === 'NUMBER' ? 'COUNT' : timeUnit;
       const res = await apiFetch<{ task: TaskSummary }>('/tasks', {
         method: 'POST',
         body: JSON.stringify({
           name,
           type,
-          unit: type === 'DSA' ? 'POINTS' : timeUnit,
+          unit,
           dailyMinimum: minNum,
-          weeklyTarget: weeklyNum,
           leavesPerPeriod: leavesNum,
           periodWeeks: weeksNum,
         }),
@@ -107,7 +105,6 @@ export function TasksPage() {
       setShowCreate(false);
       setName('');
       setDailyMinimum('2');
-      setWeeklyTarget('');
     } catch (err) {
       setCreateError(err instanceof ApiError ? err.message : 'Failed to create task');
     } finally {
@@ -115,18 +112,15 @@ export function TasksPage() {
     }
   };
 
-  const previewUnit: TaskUnit = type === 'DSA' ? 'POINTS' : timeUnit;
   const previewDailyText =
     type === 'DSA'
       ? `${dailyMinimum || '0'} pts / day`
-      : `${dailyMinimum || '0'} ${timeUnit === 'HOURS' ? 'hrs' : 'min'} / day`;
+      : type === 'NUMBER'
+        ? `${dailyMinimum || '0'} / day`
+        : `${dailyMinimum || '0'} ${timeUnit === 'HOURS' ? 'hrs' : 'min'} / day`;
 
   const previewWeeklyText =
-    type === 'DSA'
-      ? '1 Optimal Hard question / week'
-      : weeklyTarget.trim()
-        ? `At least one ${weeklyTarget} ${timeUnit === 'HOURS' ? 'hr' : 'min'} day / week`
-        : 'No weekly target';
+    type === 'DSA' ? '1 Optimal Hard question / week' : 'No weekly target';
 
   return (
     <div className="space-y-6">
@@ -333,23 +327,30 @@ export function TasksPage() {
 
               <div className="space-y-1.5">
                 <span className="block text-xs font-medium text-[var(--text-secondary)]">Type</span>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['DSA', 'TIME'] as const).map((t) => (
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['DSA', 'DSA (Points)'],
+                      ['TIME', 'Time-based'],
+                      ['NUMBER', 'Number-based'],
+                    ] as const
+                  ).map(([t, label]) => (
                     <button
                       key={t}
                       type="button"
                       onClick={() => {
                         setType(t);
                         if (t === 'DSA') setDailyMinimum('2');
+                        else if (t === 'NUMBER') setDailyMinimum('10');
                         else setDailyMinimum(timeUnit === 'HOURS' ? '1' : '45');
                       }}
-                      className={`min-h-[44px] rounded-[var(--radius-control)] text-xs font-medium border cursor-pointer transition-colors ${
+                      className={`min-h-[44px] px-2 rounded-[var(--radius-control)] text-xs font-medium border cursor-pointer transition-colors ${
                         type === t
                           ? 'bg-[var(--accent-jade)] text-white border-transparent'
                           : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
                       }`}
                     >
-                      {t === 'DSA' ? 'DSA (Points)' : 'Time-based'}
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -379,12 +380,18 @@ export function TasksPage() {
 
               <div className="space-y-1.5">
                 <label htmlFor="daily-min" className="block text-xs font-medium text-[var(--text-secondary)]">
-                  Daily Minimum ({previewUnit.toLowerCase()})
+                  Daily Minimum (
+                  {type === 'DSA'
+                    ? 'points'
+                    : type === 'NUMBER'
+                      ? 'number'
+                      : timeUnit.toLowerCase()}
+                  )
                 </label>
                 <input
                   id="daily-min"
                   type="number"
-                  inputMode="decimal"
+                  inputMode={type === 'TIME' && timeUnit === 'HOURS' ? 'decimal' : 'numeric'}
                   step="any"
                   min="1"
                   required
@@ -394,24 +401,7 @@ export function TasksPage() {
                 />
               </div>
 
-              {type === 'TIME' ? (
-                <div className="space-y-1.5">
-                  <label htmlFor="weekly-target" className="block text-xs font-medium text-[var(--text-secondary)]">
-                    Optional Weekly Target ({timeUnit.toLowerCase()} in at least one day)
-                  </label>
-                  <input
-                    id="weekly-target"
-                    type="number"
-                    inputMode="decimal"
-                    step="any"
-                    min="1"
-                    value={weeklyTarget}
-                    onChange={(e) => setWeeklyTarget(e.target.value)}
-                    placeholder="Leave blank for no weekly target"
-                    className="w-full min-h-[44px] px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent-jade)]"
-                  />
-                </div>
-              ) : (
+              {type === 'DSA' && (
                 <div className="rounded-[10px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
                   Weekly target: <strong className="text-[var(--text-primary)]">1 Optimal Hard question</strong> (always on for DSA)
                 </div>

@@ -99,7 +99,7 @@ _Accessibility rule:_ Never rely on colour alone—always pair status colours wi
 
 ### My Activity
 
-- Task selector tabs + Date range filter + `Download Excel (.xlsx)` button (secondary outline button with download icon).
+- Task selector tabs + Date range filter + `Download Report (.html)` button (secondary outline button with download icon).
 - Clean table with subtle row hover, monospace numbers, colour-coded status pills (`Completed`, `Leave`, `Compensated`, `Missed`, `In Progress`), and inline Edit / Delete actions (Delete triggers a confirmation modal).
 
 ### Login & Admin

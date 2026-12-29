@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import ExcelJS from 'exceljs';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -8,7 +7,7 @@ import { prisma } from './db.js';
 
 const TEST_PREFIX = `test_p8_${Date.now()}`;
 
-describe('Phase 8: My Activity and Excel', () => {
+describe('Phase 8: My Activity and HTML Report', () => {
   const fakeNow = new Date('2026-12-29T01:00:00.000Z');
   const app = createApp({ now: () => fakeNow });
 
@@ -19,6 +18,9 @@ describe('Phase 8: My Activity and Excel', () => {
   let user1Id = '';
   let dsaTaskId = '';
   let timeTaskId = '';
+  let numberTaskId = '';
+
+  const sampleImg = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
   beforeAll(async () => {
     const adminPassword = 'admin-p8-password';
@@ -63,16 +65,32 @@ describe('Phase 8: My Activity and Excel', () => {
     });
     timeTaskId = r2.body.task.id;
 
+    const r3 = await user1Agent.post('/tasks').send({
+      name: `${TEST_PREFIX} Pushups`,
+      type: 'NUMBER',
+      dailyMinimum: 20,
+      leavesPerPeriod: 1,
+      periodWeeks: 1,
+    });
+    numberTaskId = r3.body.task.id;
+
     await user1Agent.post('/entries').send({
       taskId: dsaTaskId,
       questionNumber: 189,
       difficulty: 'MEDIUM',
       status: 'OPTIMAL',
+      notes: 'Used cyclic reversal',
+      imageData: sampleImg,
     });
 
     await user1Agent.post('/entries').send({
       taskId: timeTaskId,
       amount: 45,
+    });
+
+    await user1Agent.post('/entries').send({
+      taskId: numberTaskId,
+      amount: 25,
     });
 
     // Leave time task: history must remain available
@@ -87,65 +105,26 @@ describe('Phase 8: My Activity and Excel', () => {
     await prisma.$disconnect();
   });
 
-  it('exports a valid .xlsx with one sheet per task matching the screen data', async () => {
+  it('exports a standalone HTML report with all tasks, notes, and image attachments', async () => {
     const activityRes = await user1Agent.get('/activity');
     expect(activityRes.status).toBe(200);
-    expect(activityRes.body.tasks).toHaveLength(2);
+    expect(activityRes.body.tasks).toHaveLength(3);
 
-    const exportRes = await user1Agent
-      .get('/activity/export')
-      .buffer(true)
-      .parse((res, callback) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () => callback(null, Buffer.concat(chunks)));
-      });
-
+    const exportRes = await user1Agent.get('/activity/export');
     expect(exportRes.status).toBe(200);
-    expect(exportRes.headers['content-type']).toContain('spreadsheetml.sheet');
+    expect(exportRes.headers['content-type']).toContain('text/html');
+    expect(exportRes.headers['content-disposition']).toContain('.html');
 
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(exportRes.body as unknown as ArrayBuffer);
-
-    expect(wb.worksheets).toHaveLength(2);
-
-    const dsaSheet = wb.getWorksheet(`${TEST_PREFIX} DSA`);
-    expect(dsaSheet).toBeDefined();
-    expect(dsaSheet!.getRow(1).values).toEqual([
-      undefined,
-      'Date',
-      'Question Number',
-      'Difficulty',
-      'Status',
-      'Points',
-      'Day Status',
-    ]);
-    expect(dsaSheet!.getRow(2).values).toEqual([
-      undefined,
-      '2026-12-29',
-      189,
-      'MEDIUM',
-      'OPTIMAL',
-      2,
-      'completed',
-    ]);
-
-    const timeSheet = wb.getWorksheet(`${TEST_PREFIX} Reading`);
-    expect(timeSheet).toBeDefined();
-    expect(timeSheet!.getRow(1).values).toEqual([
-      undefined,
-      'Date',
-      'Time Spent',
-      'Daily Minimum',
-      'Day Status',
-    ]);
-    expect(timeSheet!.getRow(2).values).toEqual([
-      undefined,
-      '2026-12-29',
-      '45 min',
-      '30 min',
-      'in progress',
-    ]);
+    const html = exportRes.text;
+    expect(html).toContain('<!doctype html>');
+    expect(html).toContain(`${TEST_PREFIX} DSA`);
+    expect(html).toContain(`${TEST_PREFIX} Reading`);
+    expect(html).toContain(`${TEST_PREFIX} Pushups`);
+    expect(html).toContain('#189');
+    expect(html).toContain('Used cyclic reversal');
+    expect(html).toContain(sampleImg);
+    expect(html).toContain('45 min');
+    expect(html).toContain('25');
   });
 
   it('prevents a user from viewing or downloading another user data, while allowing admin', async () => {
@@ -157,7 +136,7 @@ describe('Phase 8: My Activity and Excel', () => {
 
     const adminView = await adminAgent.get(`/activity?userId=${user1Id}`);
     expect(adminView.status).toBe(200);
-    expect(adminView.body.tasks).toHaveLength(2);
+    expect(adminView.body.tasks).toHaveLength(3);
 
     const adminExport = await adminAgent.get(`/activity/export?userId=${user1Id}`);
     expect(adminExport.status).toBe(200);

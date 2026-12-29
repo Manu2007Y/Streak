@@ -31,7 +31,7 @@ export function createApp(options: AppOptions = {}) {
       credentials: true,
     }),
   );
-  app.use(express.json());
+  app.use(express.json({ limit: '4mb' }));
   app.use(cookieParser());
   app.use(csrfOriginCheck);
   app.use(attachUser);

@@ -7,10 +7,9 @@ import { closePendingDays } from '../services/dayCloser.js';
 
 const createTaskSchema = z.object({
   name: z.string().trim().min(2, 'Task name must be at least 2 characters').max(60),
-  type: z.enum(['DSA', 'TIME']),
-  unit: z.enum(['POINTS', 'MINUTES', 'HOURS']).optional(),
-  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(10000),
-  weeklyTarget: z.number().positive('Weekly target must be greater than 0').max(10000).nullable().optional(),
+  type: z.enum(['DSA', 'TIME', 'NUMBER']),
+  unit: z.enum(['POINTS', 'MINUTES', 'HOURS', 'COUNT']).optional(),
+  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(100000),
   leavesPerPeriod: z.number().int().min(0).max(14),
   periodWeeks: z.number().int().min(1).max(12),
 });
@@ -121,26 +120,24 @@ tasksRouter.post('/', async (req, res, next) => {
 
     const data = parsed.data;
     const isDsa = data.type === 'DSA';
-    const unit = isDsa ? 'POINTS' : data.unit === 'HOURS' ? 'HOURS' : 'MINUTES';
+    const unit = isDsa
+      ? 'POINTS'
+      : data.type === 'NUMBER'
+        ? 'COUNT'
+        : data.unit === 'HOURS'
+          ? 'HOURS'
+          : 'MINUTES';
 
-    const dailyMinimum = isDsa
-      ? Math.round(data.dailyMinimum)
-      : unit === 'HOURS'
-        ? Math.round(data.dailyMinimum * 60)
-        : Math.round(data.dailyMinimum);
+    const dailyMinimum =
+      unit === 'HOURS' ? Math.round(data.dailyMinimum * 60) : Math.round(data.dailyMinimum);
 
     if (dailyMinimum < 1) {
       res.status(400).json({ error: 'Daily minimum must be at least 1' });
       return;
     }
 
-    const weeklyTarget = isDsa
-      ? 1 // DSA always has 1 Optimal Hard question weekly target
-      : data.weeklyTarget != null
-        ? unit === 'HOURS'
-          ? Math.round(data.weeklyTarget * 60)
-          : Math.round(data.weeklyTarget)
-        : null;
+    // DSA always has 1 Optimal Hard weekly target; TIME and NUMBER have no weekly target.
+    const weeklyTarget = isDsa ? 1 : null;
 
     const today = getAppDate(now());
     const userId = req.user!.id;

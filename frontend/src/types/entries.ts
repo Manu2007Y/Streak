@@ -13,7 +13,10 @@ export interface EntryItem {
   questionNumber: number | null;
   difficulty: DsaDifficulty | null;
   status: DsaStatus | null;
+  notes?: string | null;
+  imageData?: string | null;
   minutes: number | null;
+  count?: number | null;
   pointsAwarded: number;
   createdAt?: string;
 }

@@ -56,13 +56,12 @@ describe('Phase 2: Tasks', () => {
 
     const dsaId = dsaRes.body.task.id as string;
 
-    // User 1 creates a Time task in HOURS (1.5h daily, 2h weekly target -> stored as 90 & 120 mins)
+    // User 1 creates a Time task in HOURS (1.5h daily -> stored as 90 mins, no weekly target)
     const timeRes = await user1Agent.post('/tasks').send({
       name: `${TEST_PREFIX} Reading`,
       type: 'TIME',
       unit: 'HOURS',
       dailyMinimum: 1.5,
-      weeklyTarget: 2,
       leavesPerPeriod: 1,
       periodWeeks: 2,
     });
@@ -70,7 +69,21 @@ describe('Phase 2: Tasks', () => {
     expect(timeRes.status).toBe(201);
     expect(timeRes.body.task.unit).toBe('HOURS');
     expect(timeRes.body.task.dailyMinimum).toBe(90);
-    expect(timeRes.body.task.weeklyTarget).toBe(120);
+    expect(timeRes.body.task.weeklyTarget).toBeNull();
+
+    // User 1 creates a Number-based task
+    const numRes = await user1Agent.post('/tasks').send({
+      name: `${TEST_PREFIX} Pushups`,
+      type: 'NUMBER',
+      dailyMinimum: 25,
+      leavesPerPeriod: 2,
+      periodWeeks: 2,
+    });
+    expect(numRes.status).toBe(201);
+    expect(numRes.body.task.type).toBe('NUMBER');
+    expect(numRes.body.task.unit).toBe('COUNT');
+    expect(numRes.body.task.dailyMinimum).toBe(25);
+    expect(numRes.body.task.weeklyTarget).toBeNull();
 
     // User 2 lists tasks and joins DSA task
     const listBefore = await user2Agent.get('/tasks');

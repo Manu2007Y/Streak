@@ -473,7 +473,11 @@ export function HomePage() {
                                   <strong className="text-[var(--accent-jade-text)]">
                                     +{entry.pointsAwarded} pts
                                   </strong>
+                                  {entry.notes ? ' • 📝' : ''}
+                                  {entry.imageData ? ' • 🖼️' : ''}
                                 </span>
+                              ) : task.type === 'NUMBER' ? (
+                                <span>{entry.count ?? 0} logged</span>
                               ) : (
                                 <span>
                                   {formatAmount(entry.minutes ?? 0, task.type, task.unit)} logged
@@ -519,17 +523,21 @@ export function HomePage() {
                     )}
 
                     <p className="text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
-                      Weekly target: {formatWeeklyTarget(task)}{' '}
-                      <span
-                        className={
-                          task.weeklyTargetMet
-                            ? 'text-[var(--accent-jade-text)] font-medium'
-                            : 'text-[var(--text-muted)]'
-                        }
-                      >
-                        ({task.weeklyTargetMet ? 'Met ✓' : 'Pending'})
-                      </span>{' '}
-                      &bull;{' '}
+                      {task.type === 'DSA' && (
+                        <>
+                          Weekly target: {formatWeeklyTarget(task)}{' '}
+                          <span
+                            className={
+                              task.weeklyTargetMet
+                                ? 'text-[var(--accent-jade-text)] font-medium'
+                                : 'text-[var(--text-muted)]'
+                            }
+                          >
+                            ({task.weeklyTargetMet ? 'Met ✓' : 'Pending'})
+                          </span>{' '}
+                          &bull;{' '}
+                        </>
+                      )}
                       <span className="font-mono-tabular">{task.weeklyStreak}w</span> weekly streak
                       &bull;{' '}
                       <span className="font-mono-tabular">{task.leavesLeft}</span>{' '}

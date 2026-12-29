@@ -15,12 +15,14 @@ enum UserRole {
 enum TaskType {
   DSA
   TIME
+  NUMBER
 }
 
 enum TaskUnit {
   POINTS
   MINUTES
   HOURS
+  COUNT
 }
 
 enum DsaDifficulty {
@@ -183,7 +185,10 @@ model Entry {
   questionNumber Int?
   difficulty     DsaDifficulty?
   status         DsaStatus?
+  notes          String?
+  imageData      String?
   minutes        Int?
+  count          Int?
   pointsAwarded  Int            @default(0)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt

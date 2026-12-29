@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { addDays, getAppDate, getMondayOfWeek, getNextResetAt } from '../rules/clock.js';
+import { getEntryValue } from '../rules/points.js';
 import {
   computeDailyStreak,
   countLeavesUsedInPeriod,
@@ -42,7 +43,7 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         const task = m.task;
         const todayEntries = m.entries.filter((e) => e.appDate === todayAppDate);
         const todayProgress = todayEntries.reduce(
-          (sum, e) => sum + (task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
+          (sum, e) => sum + getEntryValue(task.type, e),
           0,
         );
         const todayMet = todayProgress >= task.dailyMinimum;
@@ -142,7 +143,10 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
             questionNumber: e.questionNumber,
             difficulty: e.difficulty,
             status: e.status,
+            notes: e.notes,
+            imageData: e.imageData,
             minutes: e.minutes,
+            count: e.count,
             pointsAwarded: e.pointsAwarded,
           })),
         };
@@ -161,10 +165,7 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           if (d === todayAppDate) {
             const total = m.entries
               .filter((e) => e.appDate === todayAppDate)
-              .reduce(
-                (s, e) => s + (m.task.type === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0)),
-                0,
-              );
+              .reduce((s, e) => s + getEntryValue(m.task.type, e), 0);
             if (total >= m.task.dailyMinimum) doneCount += 1;
           } else {
             const dr = m.dayResults.find((r) => r.appDate === d);

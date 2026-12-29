@@ -46,6 +46,7 @@ const updateEntrySchema = z.object({
   difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']).nullable().optional(),
   status: z.enum(['OPTIMAL', 'SOLVED']).nullable().optional(),
   minutes: z.number().int().min(0).max(1440).nullable().optional(),
+  count: z.number().int().min(0).max(100000).nullable().optional(),
   pointsAwarded: z.number().int().min(0).max(100).optional(),
 });
 

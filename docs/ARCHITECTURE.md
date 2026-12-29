@@ -7,7 +7,7 @@
 | Backend | Node.js with Express, TypeScript |
 | Database | PostgreSQL with Prisma migrations |
 | Auth | Server sessions in secure HTTP-only cookies, argon2 hashing |
-| Excel | ExcelJS |
+| Export | Self-contained HTML report |
 | Tests | Vitest |
 
 Folders: `frontend/`, `backend/` and `docs/`, with `AGENTS.md` in the root. The rules engine is its own module inside `backend/`.

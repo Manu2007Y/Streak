@@ -18,8 +18,11 @@ interface ActivityRow {
   questionNumber: number | null;
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
   status: 'OPTIMAL' | 'SOLVED' | null;
+  notes: string | null;
+  imageData: string | null;
   pointsAwarded: number | null;
   minutes: number | null;
+  count: number | null;
   dailyMinimum: number;
   dayStatus: ActivityDayStatus;
 }
@@ -53,6 +56,7 @@ export function ActivityPage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
@@ -93,12 +97,35 @@ export function ActivityPage() {
     }
   };
 
-  const handleDownloadExcel = () => {
-    const params = new URLSearchParams();
-    if (fromDate) params.set('from', fromDate);
-    if (toDate) params.set('to', toDate);
-    const qs = params.toString();
-    window.location.href = `${API_BASE}/activity/export${qs ? `?${qs}` : ''}`;
+  const handleDownloadHtml = async () => {
+    setDownloading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      const qs = params.toString();
+
+      const res = await fetch(`${API_BASE}/activity/export${qs ? `?${qs}` : ''}`, {
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        throw new Error('Failed to download report');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `streak-activity-${data?.todayAppDate ?? 'report'}.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to download report');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const activeTaskActivity =
@@ -128,17 +155,17 @@ export function ActivityPage() {
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight">My Activity</h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-            Full history per task from day one. Export matches what you see here.
+            Full history per task from day one. Download as a standalone HTML report.
           </p>
         </div>
 
         <Button
           variant="outline"
-          onClick={handleDownloadExcel}
-          disabled={!data || data.tasks.length === 0}
+          onClick={handleDownloadHtml}
+          disabled={downloading || !data || data.tasks.length === 0}
         >
           <Download className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>Download Excel (.xlsx)</span>
+          <span>{downloading ? 'Downloading...' : 'Download Report (.html)'}</span>
         </Button>
       </div>
 
@@ -233,7 +260,14 @@ export function ActivityPage() {
                       <th className="py-3.5 px-4 font-medium">Question #</th>
                       <th className="py-3.5 px-4 font-medium">Difficulty</th>
                       <th className="py-3.5 px-4 font-medium">Status</th>
+                      <th className="py-3.5 px-4 font-medium">Notes</th>
+                      <th className="py-3.5 px-4 font-medium">Image</th>
                       <th className="py-3.5 px-4 font-medium">Points</th>
+                    </>
+                  ) : activeTaskActivity.task.type === 'NUMBER' ? (
+                    <>
+                      <th className="py-3.5 px-4 font-medium">Amount</th>
+                      <th className="py-3.5 px-4 font-medium">Daily Minimum</th>
                     </>
                   ) : (
                     <>
@@ -251,7 +285,7 @@ export function ActivityPage() {
                     key={row.entryId ?? `${row.appDate}-${idx}`}
                     className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
                   >
-                    <td className="py-3 px-4 font-mono-tabular">{row.appDate}</td>
+                    <td className="py-3 px-4 font-mono-tabular whitespace-nowrap">{row.appDate}</td>
                     {activeTaskActivity.task.type === 'DSA' ? (
                       <>
                         <td className="py-3 px-4 font-mono-tabular">
@@ -259,8 +293,37 @@ export function ActivityPage() {
                         </td>
                         <td className="py-3 px-4">{row.difficulty ?? '—'}</td>
                         <td className="py-3 px-4">{row.status ?? '—'}</td>
+                        <td className="py-3 px-4 max-w-[220px]">
+                          {row.notes ? (
+                            <span className="text-xs text-[var(--text-secondary)] line-clamp-2">
+                              {row.notes}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {row.imageData ? (
+                            <a href={row.imageData} target="_blank" rel="noopener noreferrer">
+                              <img
+                                src={row.imageData}
+                                alt="Entry attachment"
+                                className="w-9 h-9 object-cover rounded-md border border-[var(--border-subtle)]"
+                              />
+                            </a>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">—</span>
+                          )}
+                        </td>
                         <td className="py-3 px-4 font-mono-tabular font-semibold">
                           {row.pointsAwarded ?? 0}
+                        </td>
+                      </>
+                    ) : activeTaskActivity.task.type === 'NUMBER' ? (
+                      <>
+                        <td className="py-3 px-4 font-mono-tabular">{row.count ?? 0}</td>
+                        <td className="py-3 px-4 font-mono-tabular text-[var(--text-secondary)]">
+                          {row.dailyMinimum}
                         </td>
                       </>
                     ) : (
@@ -298,7 +361,10 @@ export function ActivityPage() {
                                 questionNumber: row.questionNumber,
                                 difficulty: row.difficulty,
                                 status: row.status,
+                                notes: row.notes,
+                                imageData: row.imageData,
                                 minutes: row.minutes,
+                                count: row.count,
                                 pointsAwarded: row.pointsAwarded ?? 0,
                               })
                             }
@@ -356,6 +422,10 @@ export function ActivityPage() {
                     ) : (
                       <span>No entries logged</span>
                     )
+                  ) : activeTaskActivity.task.type === 'NUMBER' ? (
+                    <span>
+                      {row.count ?? 0} / Min {row.dailyMinimum}
+                    </span>
                   ) : (
                     <span>
                       {formatAmount(
@@ -373,6 +443,22 @@ export function ActivityPage() {
                   )}
                 </div>
 
+                {row.notes && (
+                  <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
+                    {row.notes}
+                  </p>
+                )}
+
+                {row.imageData && (
+                  <a href={row.imageData} target="_blank" rel="noopener noreferrer" className="block">
+                    <img
+                      src={row.imageData}
+                      alt="Entry attachment"
+                      className="w-20 h-20 object-cover rounded-lg border border-[var(--border-subtle)]"
+                    />
+                  </a>
+                )}
+
                 {row.entryId && (
                   <div className="flex items-center justify-end gap-2 pt-1 border-t border-[var(--border-subtle)]">
                     <Button
@@ -385,7 +471,10 @@ export function ActivityPage() {
                           questionNumber: row.questionNumber,
                           difficulty: row.difficulty,
                           status: row.status,
+                          notes: row.notes,
+                          imageData: row.imageData,
                           minutes: row.minutes,
+                          count: row.count,
                           pointsAwarded: row.pointsAwarded ?? 0,
                         })
                       }

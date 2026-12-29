@@ -1,4 +1,5 @@
 import { addDays, getMondayOfWeek } from './clock.js';
+import type { TaskType } from './points.js';
 import type { CompensationRecord, DayStatus } from './streak.js';
 
 export interface WeeklyEntryInput {
@@ -9,7 +10,7 @@ export interface WeeklyEntryInput {
 }
 
 export function isWeeklyTargetMet(params: {
-  taskType: 'DSA' | 'TIME';
+  taskType: TaskType;
   weeklyTarget: number | null;
   weekEntries: WeeklyEntryInput[];
 }): boolean {
@@ -45,7 +46,7 @@ export function evaluateWeek(params: {
   dayResultsByDate: Map<string, DayStatus>;
   compensations: CompensationRecord[];
   weekEntries: WeeklyEntryInput[];
-  taskType: 'DSA' | 'TIME';
+  taskType: TaskType;
   weeklyTarget: number | null;
 }): WeekEvaluation {
   if (params.weekMonday < params.joinDate) {
@@ -100,7 +101,7 @@ export function computeWeeklyStreak(params: {
   dayResults: { appDate: string; result: DayStatus }[];
   compensations: CompensationRecord[];
   entries: WeeklyEntryInput[];
-  taskType: 'DSA' | 'TIME';
+  taskType: TaskType;
   weeklyTarget: number | null;
 }): number {
   const joinMonday = getMondayOfWeek(params.joinDate);

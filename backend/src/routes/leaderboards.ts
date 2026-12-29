@@ -26,7 +26,7 @@ export function createLeaderboardsRouter(now: () => Date = () => new Date()) {
             include: {
               user: { select: { id: true, username: true } },
               entries: {
-                select: { appDate: true, pointsAwarded: true, minutes: true },
+                select: { appDate: true, pointsAwarded: true, minutes: true, count: true },
               },
             },
           },

@@ -1,6 +1,7 @@
 import { prisma } from '../db.js';
 import { addDays, getAppDate, getMondayOfWeek } from '../rules/clock.js';
 import { determineWinners, type LeaderboardScoreInput } from '../rules/leaderboard.js';
+import { getEntryValue, type TaskType } from '../rules/points.js';
 
 export function getMonthRange(monthKey: string): { start: string; end: string } {
   const [y, m] = monthKey.split('-').map(Number);
@@ -40,7 +41,7 @@ export async function lockCompletedPeriods(now: Date, taskIdFilter?: string): Pr
         include: {
           user: { select: { id: true, username: true } },
           entries: {
-            select: { appDate: true, pointsAwarded: true, minutes: true },
+            select: { appDate: true, pointsAwarded: true, minutes: true, count: true },
           },
         },
       },
@@ -126,13 +127,13 @@ export async function lockCompletedPeriods(now: Date, taskIdFilter?: string): Pr
 }
 
 export function computeRangeTotals(
-  taskType: 'DSA' | 'TIME',
+  taskType: TaskType,
   memberships: {
     userId: string;
     joinDate: string;
     leaveDate: string | null;
     user: { id: string; username: string };
-    entries: { appDate: string; pointsAwarded: number; minutes: number | null }[];
+    entries: { appDate: string; pointsAwarded: number; minutes: number | null; count: number | null }[];
   }[],
   rangeStart: string,
   rangeEnd: string,
@@ -147,7 +148,7 @@ export function computeRangeTotals(
     let sum = 0;
     for (const e of m.entries) {
       if (e.appDate >= rangeStart && e.appDate <= rangeEnd) {
-        sum += taskType === 'DSA' ? e.pointsAwarded : (e.minutes ?? 0);
+        sum += getEntryValue(taskType, e);
       }
     }
 
