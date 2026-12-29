@@ -1,6 +1,6 @@
 import { Download, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { API_BASE, ApiError, apiFetch } from '../api/client';
+import { API_BASE, ApiError, apiFetch, getCached } from '../api/client';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -51,11 +51,14 @@ function toPillStatus(status: ActivityDayStatus): DayStatus {
 }
 
 export function ActivityPage() {
-  const [data, setData] = useState<ActivityResponse | null>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<string>('');
+  const cachedActivity = getCached<ActivityResponse>('/activity');
+  const [data, setData] = useState<ActivityResponse | null>(cachedActivity ?? null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string>(
+    cachedActivity?.tasks[0]?.task.id ?? '',
+  );
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedActivity);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,14 +66,24 @@ export function ActivityPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const loadActivity = async (from = fromDate, to = toDate) => {
-    setLoading(true);
+    const params = new URLSearchParams();
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    const qs = params.toString();
+    const path = `/activity${qs ? `?${qs}` : ''}`;
+    const cached = getCached<ActivityResponse>(path);
+    if (cached) {
+      setData(cached);
+      if (cached.tasks.length > 0 && !cached.tasks.some((t) => t.task.id === selectedTaskId)) {
+        setSelectedTaskId(cached.tasks[0].task.id);
+      }
+      setLoading(false);
+    } else if (!data) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (from) params.set('from', from);
-      if (to) params.set('to', to);
-      const qs = params.toString();
-      const res = await apiFetch<ActivityResponse>(`/activity${qs ? `?${qs}` : ''}`);
+      const res = await apiFetch<ActivityResponse>(path);
       setData(res);
       if (res.tasks.length > 0 && !res.tasks.some((t) => t.task.id === selectedTaskId)) {
         setSelectedTaskId(res.tasks[0].task.id);

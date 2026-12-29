@@ -36,92 +36,107 @@ export async function lockCompletedPeriods(now: Date, taskIdFilter?: string): Pr
 
   const tasks = await prisma.task.findMany({
     where: taskIdFilter ? { id: taskIdFilter } : undefined,
-    include: {
-      memberships: {
-        include: {
-          user: { select: { id: true, username: true } },
-          entries: {
-            select: { appDate: true, pointsAwarded: true, minutes: true, count: true },
-          },
-        },
-      },
-      periodResults: {
-        select: { periodType: true, periodKey: true },
-      },
+    select: {
+      id: true,
+      type: true,
+      memberships: { select: { joinDate: true } },
+      periodResults: { select: { periodType: true, periodKey: true } },
     },
   });
 
-  for (const task of tasks) {
-    if (task.memberships.length === 0) continue;
+  for (const taskMeta of tasks) {
+    if (taskMeta.memberships.length === 0) continue;
 
     const existingKeys = new Set(
-      task.periodResults.map((pr) => `${pr.periodType}:${pr.periodKey}`),
+      taskMeta.periodResults.map((pr) => `${pr.periodType}:${pr.periodKey}`),
     );
 
-    const earliestJoin = task.memberships
+    const earliestJoin = taskMeta.memberships
       .map((m) => m.joinDate)
       .sort((a, b) => a.localeCompare(b))[0];
 
     const firstMonday = getMondayOfWeek(earliestJoin);
 
-    // Lock completed weeks
+    const missingWeeks: string[] = [];
     let weekCursor = firstMonday;
     while (weekCursor <= lastCompletedMonday) {
-      const key = `WEEKLY:${weekCursor}`;
-      if (!existingKeys.has(key)) {
-        const weekEnd = addDays(weekCursor, 6);
-        const totals = computeRangeTotals(task.type, task.memberships, weekCursor, weekEnd);
-        const winners = determineWinners(totals);
-
-        await prisma.periodResult.upsert({
-          where: {
-            taskId_periodType_periodKey: {
-              taskId: task.id,
-              periodType: 'WEEKLY',
-              periodKey: weekCursor,
-            },
-          },
-          update: {},
-          create: {
-            taskId: task.id,
-            periodType: 'WEEKLY',
-            periodKey: weekCursor,
-            totals: totals as unknown as object,
-            winnerIds: winners.map((w) => w.userId) as unknown as object,
-          },
-        });
+      if (!existingKeys.has(`WEEKLY:${weekCursor}`)) {
+        missingWeeks.push(weekCursor);
       }
       weekCursor = addDays(weekCursor, 7);
     }
 
-    // Lock completed months
+    const missingMonths: string[] = [];
     let monthCursor = earliestJoin.slice(0, 7);
     while (monthCursor <= lastCompletedMonth) {
-      const key = `MONTHLY:${monthCursor}`;
-      if (!existingKeys.has(key)) {
-        const { start, end } = getMonthRange(monthCursor);
-        const totals = computeRangeTotals(task.type, task.memberships, start, end);
-        const winners = determineWinners(totals);
-
-        await prisma.periodResult.upsert({
-          where: {
-            taskId_periodType_periodKey: {
-              taskId: task.id,
-              periodType: 'MONTHLY',
-              periodKey: monthCursor,
-            },
-          },
-          update: {},
-          create: {
-            taskId: task.id,
-            periodType: 'MONTHLY',
-            periodKey: monthCursor,
-            totals: totals as unknown as object,
-            winnerIds: winners.map((w) => w.userId) as unknown as object,
-          },
-        });
+      if (!existingKeys.has(`MONTHLY:${monthCursor}`)) {
+        missingMonths.push(monthCursor);
       }
       monthCursor = addMonths(monthCursor, 1);
+    }
+
+    if (missingWeeks.length === 0 && missingMonths.length === 0) {
+      continue;
+    }
+
+    const memberships = await prisma.membership.findMany({
+      where: { taskId: taskMeta.id },
+      include: {
+        user: { select: { id: true, username: true } },
+        entries: {
+          select: { appDate: true, pointsAwarded: true, minutes: true, count: true },
+        },
+      },
+    });
+
+    // Lock completed weeks
+    for (const wk of missingWeeks) {
+      const weekEnd = addDays(wk, 6);
+      const totals = computeRangeTotals(taskMeta.type, memberships, wk, weekEnd);
+      const winners = determineWinners(totals);
+
+      await prisma.periodResult.upsert({
+        where: {
+          taskId_periodType_periodKey: {
+            taskId: taskMeta.id,
+            periodType: 'WEEKLY',
+            periodKey: wk,
+          },
+        },
+        update: {},
+        create: {
+          taskId: taskMeta.id,
+          periodType: 'WEEKLY',
+          periodKey: wk,
+          totals: totals as unknown as object,
+          winnerIds: winners.map((w) => w.userId) as unknown as object,
+        },
+      });
+    }
+
+    // Lock completed months
+    for (const mo of missingMonths) {
+      const { start, end } = getMonthRange(mo);
+      const totals = computeRangeTotals(taskMeta.type, memberships, start, end);
+      const winners = determineWinners(totals);
+
+      await prisma.periodResult.upsert({
+        where: {
+          taskId_periodType_periodKey: {
+            taskId: taskMeta.id,
+            periodType: 'MONTHLY',
+            periodKey: mo,
+          },
+        },
+        update: {},
+        create: {
+          taskId: taskMeta.id,
+          periodType: 'MONTHLY',
+          periodKey: mo,
+          totals: totals as unknown as object,
+          winnerIds: winners.map((w) => w.userId) as unknown as object,
+        },
+      });
     }
   }
 }

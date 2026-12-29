@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { Award, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ApiError, apiFetch } from '../api/client';
+import { ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Card } from '../components/ui/Card';
 import { formatAmount, type TaskSummary, type TaskType, type TaskUnit } from '../types/tasks';
@@ -38,11 +38,23 @@ export function LeaderboardPage() {
   const shouldReduceMotion = useReducedMotion();
   const { user } = useAuth();
 
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
-  const [selectedTaskId, setSelectedTaskId] = useState<string>('');
+  const cachedTasksRes = getCached<{ tasks: TaskSummary[] }>('/tasks');
+  const initialTasks = cachedTasksRes
+    ? (() => {
+        const joined = cachedTasksRes.tasks.filter((t) => t.isMember);
+        return joined.length > 0 ? joined : cachedTasksRes.tasks;
+      })()
+    : [];
+  const initialTaskId = initialTasks[0]?.id ?? '';
+  const initialBoard = initialTaskId
+    ? getCached<LeaderboardResponse>(`/leaderboards/${initialTaskId}`) ?? null
+    : null;
+
+  const [tasks, setTasks] = useState<TaskSummary[]>(initialTasks);
+  const [selectedTaskId, setSelectedTaskId] = useState<string>(initialTaskId);
   const [period, setPeriod] = useState<PeriodTab>('weekly');
-  const [board, setBoard] = useState<LeaderboardResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [board, setBoard] = useState<LeaderboardResponse | null>(initialBoard);
+  const [loading, setLoading] = useState(!initialBoard);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -52,7 +64,7 @@ export function LeaderboardPage() {
         const list = joined.length > 0 ? joined : res.tasks;
         setTasks(list);
         if (list.length > 0) {
-          setSelectedTaskId(list[0].id);
+          setSelectedTaskId((prev) => prev || list[0].id);
         } else {
           setLoading(false);
         }
@@ -65,7 +77,13 @@ export function LeaderboardPage() {
 
   useEffect(() => {
     if (!selectedTaskId) return;
-    setLoading(true);
+    const cached = getCached<LeaderboardResponse>(`/leaderboards/${selectedTaskId}`);
+    if (cached) {
+      setBoard(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     apiFetch<LeaderboardResponse>(`/leaderboards/${selectedTaskId}`)
       .then((res) => setBoard(res))
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load leaderboard'))

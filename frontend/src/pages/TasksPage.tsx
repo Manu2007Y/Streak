@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError, apiFetch } from '../api/client';
+import { ApiError, apiFetch, getCached } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -23,8 +23,9 @@ import {
 } from '../types/tasks';
 
 export function TasksPage() {
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedTasks = getCached<{ tasks: TaskSummary[] }>('/tasks');
+  const [tasks, setTasks] = useState<TaskSummary[]>(cachedTasks?.tasks ?? []);
+  const [loading, setLoading] = useState(!cachedTasks);
   const [error, setError] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [leaveTarget, setLeaveTarget] = useState<TaskSummary | null>(null);
@@ -42,8 +43,8 @@ export function TasksPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  const loadTasks = async () => {
-    setLoading(true);
+  const loadTasks = async (showSpinner = false) => {
+    if (showSpinner && tasks.length === 0) setLoading(true);
     try {
       const res = await apiFetch<{ tasks: TaskSummary[] }>('/tasks');
       setTasks(res.tasks);
@@ -55,7 +56,8 @@ export function TasksPage() {
   };
 
   useEffect(() => {
-    void loadTasks();
+    void loadTasks(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleJoin = async (taskId: string) => {

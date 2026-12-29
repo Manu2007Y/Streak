@@ -1,16 +1,25 @@
 import { MotionConfig } from 'framer-motion';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell, type NavTab } from './components/layout/AppShell';
-import { Card } from './components/ui/Card';
-import { ActivityPage } from './pages/ActivityPage';
-import { AdminPage } from './pages/AdminPage';
 import { HomePage } from './pages/HomePage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
-import { LoginPage } from './pages/LoginPage';
-import { TaskDetailPage } from './pages/TaskDetailPage';
-import { TasksPage } from './pages/TasksPage';
 import { ThemeProvider } from './theme/ThemeContext';
+
+const ActivityPage = lazy(() => import('./pages/ActivityPage').then((m) => ({ default: m.ActivityPage })));
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })));
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const TaskDetailPage = lazy(() => import('./pages/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })));
+const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })));
+
+function RouteFallback() {
+  return (
+    <div className="py-10 text-xs text-[var(--text-muted)]">
+      Loading page...
+    </div>
+  );
+}
 
 const tabRoutes: Record<NavTab, string> = {
   home: '/',
@@ -58,18 +67,20 @@ function ProtectedShell() {
         void logout().then(() => navigate('/login', { replace: true }));
       }}
     >
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/leaderboard" element={<LeaderboardPage />} />
-        <Route path="/tasks" element={<TasksPage />} />
-        <Route path="/tasks/:id" element={<TaskDetailPage />} />
-        <Route path="/activity" element={<ActivityPage />} />
-        <Route
-          path="/admin"
-          element={user.role === 'ADMIN' ? <AdminPage /> : <Navigate to="/" replace />}
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/tasks" element={<TasksPage />} />
+          <Route path="/tasks/:id" element={<TaskDetailPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
+          <Route
+            path="/admin"
+            element={user.role === 'ADMIN' ? <AdminPage /> : <Navigate to="/" replace />}
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </AppShell>
   );
 }
@@ -89,7 +100,11 @@ function PublicLoginRoute({ mode }: { mode: 'user' | 'admin' }) {
     return <Navigate to={user.role === 'ADMIN' && mode === 'admin' ? '/admin' : '/'} replace />;
   }
 
-  return <LoginPage mode={mode} />;
+  return (
+    <Suspense fallback={<RouteFallback />}>
+      <LoginPage mode={mode} />
+    </Suspense>
+  );
 }
 
 export default function App() {

@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, CheckCircle2, Flame, Pencil, Plus, Trash2, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ApiError, apiFetch } from '../api/client';
+import { ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { ActivityHeatmap, type HeatmapCellStatus } from '../components/streak/ActivityHeatmap';
@@ -65,12 +65,36 @@ export function HomePage() {
   const countdown = useResetCountdown();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tasks, setTasks] = useState<HomeTaskCard[]>([]);
-  const [heatmap, setHeatmap] = useState<{ date: string; status: HeatmapCellStatus }[]>([]);
-  const [todayAppDate, setTodayAppDate] = useState('');
-  const [scoredByTask, setScoredByTask] = useState<Record<string, number[]>>({});
-  const [sidebarBoard, setSidebarBoard] = useState<SidebarLeaderboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedHome = getCached<HomeResponse>('/home');
+  const cachedFirstTaskId = cachedHome?.tasks[0]?.id;
+  const cachedLb = cachedFirstTaskId
+    ? getCached<{
+        task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+        weekly: SidebarLeaderboardRow[];
+        monthly: SidebarLeaderboardRow[];
+      }>(`/leaderboards/${cachedFirstTaskId}`)
+    : undefined;
+
+  const [tasks, setTasks] = useState<HomeTaskCard[]>(cachedHome?.tasks ?? []);
+  const [heatmap, setHeatmap] = useState<{ date: string; status: HeatmapCellStatus }[]>(
+    cachedHome?.heatmap ?? [],
+  );
+  const [todayAppDate, setTodayAppDate] = useState(cachedHome?.todayAppDate ?? '');
+  const [scoredByTask, setScoredByTask] = useState<Record<string, number[]>>(
+    cachedHome?.scoredQuestionsByTask ?? {},
+  );
+  const [sidebarBoard, setSidebarBoard] = useState<SidebarLeaderboardData | null>(
+    cachedLb
+      ? {
+          taskName: cachedLb.task.name,
+          taskType: cachedLb.task.type,
+          taskUnit: cachedLb.task.unit,
+          weekly: cachedLb.weekly,
+          monthly: cachedLb.monthly,
+        }
+      : null,
+  );
+  const [loading, setLoading] = useState(!cachedHome);
   const [error, setError] = useState<string | null>(null);
 
   const [modalTask, setModalTask] = useState<HomeTaskCard | null>(null);
@@ -80,18 +104,31 @@ export function HomePage() {
 
   const loadData = async () => {
     try {
-      const res = await apiFetch<HomeResponse>('/home');
+      const knownFirstId = tasks[0]?.id;
+      const homePromise = apiFetch<HomeResponse>('/home');
+      const lbPromise = knownFirstId
+        ? apiFetch<{
+            task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+            weekly: SidebarLeaderboardRow[];
+            monthly: SidebarLeaderboardRow[];
+          }>(`/leaderboards/${knownFirstId}`)
+        : null;
+
+      const res = await homePromise;
       setTasks(res.tasks);
       setHeatmap(res.heatmap);
       setTodayAppDate(res.todayAppDate);
       setScoredByTask(res.scoredQuestionsByTask);
 
       if (res.tasks.length > 0) {
-        const lb = await apiFetch<{
-          task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
-          weekly: SidebarLeaderboardRow[];
-          monthly: SidebarLeaderboardRow[];
-        }>(`/leaderboards/${res.tasks[0].id}`);
+        const lb =
+          lbPromise && res.tasks[0].id === knownFirstId
+            ? await lbPromise
+            : await apiFetch<{
+                task: { name: string; type: 'DSA' | 'TIME'; unit: 'POINTS' | 'MINUTES' | 'HOURS' };
+                weekly: SidebarLeaderboardRow[];
+                monthly: SidebarLeaderboardRow[];
+              }>(`/leaderboards/${res.tasks[0].id}`);
         setSidebarBoard({
           taskName: lb.task.name,
           taskType: lb.task.type,

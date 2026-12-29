@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowLeft, Pencil, Trash2, Users } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ApiError, apiFetch } from '../api/client';
+import { ApiError, apiFetch, getCached } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -10,8 +10,9 @@ import { formatAmount, formatWeeklyTarget, type TaskDetail } from '../types/task
 export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [task, setTask] = useState<TaskDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedTask = id ? getCached<{ task: TaskDetail }>(`/tasks/${id}`)?.task ?? null : null;
+  const [task, setTask] = useState<TaskDetail | null>(cachedTask);
+  const [loading, setLoading] = useState(!cachedTask);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -28,7 +29,7 @@ export function TaskDetailPage() {
 
   const loadTask = async () => {
     if (!id) return;
-    setLoading(true);
+    if (!getCached(`/tasks/${id}`)) setLoading(true);
     try {
       const res = await apiFetch<{ task: TaskDetail }>(`/tasks/${id}`);
       setTask(res.task);
