@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
@@ -32,6 +33,7 @@ export function createApp(options: AppOptions = {}) {
       credentials: true,
     }),
   );
+  app.use(compression());
   app.use(express.json({ limit: '4mb' }));
   app.use(cookieParser());
   app.use(csrfOriginCheck);

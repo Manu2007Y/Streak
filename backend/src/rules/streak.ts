@@ -140,3 +140,36 @@ export function countLeavesUsedInPeriod(
   }
   return count;
 }
+
+/**
+ * Compute the all-time best daily streak across closed DayResults and today's progress.
+ */
+export function computeBestDailyStreak(
+  closedResults: { appDate: string; result: DayStatus }[],
+  todayMet: boolean,
+  compensations: CompensationRecord[],
+  todayCompensation?: { state: 'OFFERED' | 'ACTIVE'; streakBefore: number; met3x: boolean } | null,
+): number {
+  const sorted = [...closedResults].sort((a, b) => a.appDate.localeCompare(b.appDate));
+  const compByTarget = new Map<string, CompensationRecord>();
+  for (const c of compensations) {
+    compByTarget.set(c.targetDate, c);
+  }
+
+  let streak = 0;
+  let best = 0;
+  for (const row of sorted) {
+    if (row.result === 'COMPLETED') {
+      streak += 1;
+    } else if (row.result === 'COMPENSATED') {
+      const comp = compByTarget.get(row.appDate);
+      streak = comp ? comp.streakBefore + 2 : streak + 2;
+    } else if (row.result === 'MISSED') {
+      streak = 0;
+    }
+    if (streak > best) best = streak;
+  }
+
+  const current = computeDailyStreak(closedResults, todayMet, compensations, todayCompensation);
+  return Math.max(best, current);
+}

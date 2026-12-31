@@ -29,6 +29,7 @@ interface HomeTaskCard extends TaskSummary {
   todayProgress: number;
   todayMet: boolean;
   dailyStreak: number;
+  bestDailyStreak?: number;
   weeklyStreak: number;
   weeklyProgress?: number;
   weeklyTargetMet: boolean;
@@ -52,7 +53,9 @@ interface SidebarLeaderboardRow {
   score: number;
   wins: number;
   dailyStreak: number;
+  bestDailyStreak?: number;
   todayScore: number;
+  todayMet?: boolean;
 }
 
 interface SidebarLeaderboardData {
@@ -111,6 +114,7 @@ export function HomePage() {
   const [commitNotice, setCommitNotice] = useState<string | null>(null);
 
   const [modalTask, setModalTask] = useState<HomeTaskCard | null>(null);
+  const [showQuickPick, setShowQuickPick] = useState(false);
   const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [sidebarPeriod, setSidebarPeriod] = useState<SidebarPeriod>('weekly');
@@ -175,7 +179,11 @@ export function HomePage() {
   useEffect(() => {
     if (searchParams.get('log') === '1' && tasks.length > 0 && !modalTask) {
       setEditingEntry(null);
-      setModalTask(tasks[0]);
+      if (tasks.length === 1) {
+        setModalTask(tasks[0]);
+      } else {
+        setShowQuickPick(true);
+      }
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, tasks, modalTask, setSearchParams]);
@@ -612,10 +620,14 @@ export function HomePage() {
                                   {entry.imageData ? ' • 🖼️' : ''}
                                 </span>
                               ) : task.type === 'NUMBER' ? (
-                                <span>{entry.count ?? 0} logged</span>
+                                <span>
+                                  {entry.count ?? 0} logged
+                                  {entry.notes ? ' • 📝' : ''}
+                                </span>
                               ) : (
                                 <span>
                                   {formatAmount(entry.minutes ?? 0, task.type, task.unit)} logged
+                                  {entry.notes ? ' • 📝' : ''}
                                 </span>
                               )}
                             </div>
@@ -677,6 +689,10 @@ export function HomePage() {
                       {hasDailyTarget && (
                         <>
                           {' '}
+                          &bull; Best:{' '}
+                          <span className="font-mono-tabular">
+                            {task.bestDailyStreak ?? task.dailyStreak}d
+                          </span>{' '}
                           &bull; <span className="font-mono-tabular">{task.leavesLeft}</span>{' '}
                           {task.leavesLeft === 1 ? 'leave' : 'leaves'} left
                         </>
@@ -757,13 +773,16 @@ export function HomePage() {
                         </div>
                         <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
                           Today:{' '}
-                          {sidebarBoard
-                            ? formatAmount(
-                                row.todayScore ?? 0,
-                                sidebarBoard.taskType,
-                                sidebarBoard.taskUnit,
-                              )
-                            : row.todayScore ?? 0}
+                          <span className={row.todayMet ? 'text-[var(--accent-jade-text)]' : ''}>
+                            {sidebarBoard
+                              ? formatAmount(
+                                  row.todayScore ?? 0,
+                                  sidebarBoard.taskType,
+                                  sidebarBoard.taskUnit,
+                                )
+                              : row.todayScore ?? 0}
+                            {row.todayMet ? ' ✓' : ''}
+                          </span>
                           {row.wins > 0 && (
                             <span className="inline-flex items-center gap-1 ml-2 text-[var(--accent-jade-text)] font-sans">
                               <TrendingUp
@@ -821,6 +840,47 @@ export function HomePage() {
             void loadData();
           }}
         />
+      )}
+
+      {showQuickPick && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowQuickPick(false);
+          }}
+        >
+          <Card className="w-full sm:max-w-sm rounded-b-none sm:rounded-[var(--radius-card)] space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">Choose Task to Log</h2>
+              <button
+                type="button"
+                onClick={() => setShowQuickPick(false)}
+                className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="space-y-2">
+              {tasks.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setShowQuickPick(false);
+                    setEditingEntry(null);
+                    setModalTask(t);
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-jade)] text-xs flex items-center justify-between cursor-pointer"
+                >
+                  <span className="font-semibold text-[var(--text-primary)]">{t.name}</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">{t.type}</span>
+                </button>
+              ))}
+            </div>
+          </Card>
+        </div>
       )}
     </div>
   );

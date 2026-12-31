@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { Button } from './Button';
 import { Card } from './Card';
 
@@ -19,12 +20,17 @@ export function ConfirmModal({
   onCancel,
   onConfirm,
 }: ConfirmModalProps) {
+  useEscapeKey(onCancel, !busy);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
+      onClick={(e) => {
+        if (!busy && e.target === e.currentTarget) onCancel();
+      }}
     >
       <Card className="w-full max-w-sm space-y-4">
         <div className="flex items-start justify-between gap-3">

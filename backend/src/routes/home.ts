@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { addDays, getAppDate, getMondayOfWeek, getNextResetAt } from '../rules/clock.js';
 import { getEntryValue } from '../rules/points.js';
 import {
+  computeBestDailyStreak,
   computeDailyStreak,
   countLeavesUsedInPeriod,
   getCompensationRequiredAmount,
@@ -38,6 +39,17 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           compensations: { orderBy: { missedDate: 'asc' } },
           entries: {
             orderBy: { createdAt: 'desc' },
+            select: {
+              id: true,
+              appDate: true,
+              questionNumber: true,
+              difficulty: true,
+              status: true,
+              notes: true,
+              minutes: true,
+              count: true,
+              pointsAwarded: true,
+            },
           },
         },
         orderBy: { createdAt: 'asc' },
@@ -77,7 +89,21 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
               m.compensations,
               openComp
                 ? {
-                    state: openComp.state,
+                    state: openComp.state as 'OFFERED' | 'ACTIVE',
+                    streakBefore: openComp.streakBefore,
+                    met3x,
+                  }
+                : null,
+            )
+          : 0;
+        const bestDailyStreak = hasDailyTarget
+          ? computeBestDailyStreak(
+              m.dayResults,
+              todayMet,
+              m.compensations,
+              openComp
+                ? {
+                    state: openComp.state as 'OFFERED' | 'ACTIVE',
                     streakBefore: openComp.streakBefore,
                     met3x,
                   }
@@ -163,6 +189,7 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           todayProgress,
           todayMet,
           dailyStreak,
+          bestDailyStreak,
           weeklyStreak,
           weeklyTargetMet,
           leavesLeft,
@@ -183,7 +210,7 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
             difficulty: e.difficulty,
             status: e.status,
             notes: e.notes,
-            imageData: e.imageData,
+            imageData: null,
             minutes: e.minutes,
             count: e.count,
             pointsAwarded: e.pointsAwarded,

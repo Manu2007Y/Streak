@@ -1,4 +1,4 @@
-import { Download, Pencil, Trash2 } from 'lucide-react';
+import { Download, Pencil, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { API_BASE, ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -9,6 +9,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { StatusPill, type DayStatus } from '../components/ui/StatusPill';
 import { type EntryItem } from '../types/entries';
 import { formatAmount, type TaskSummary, type TaskType, type TaskUnit } from '../types/tasks';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 type ActivityDayStatus = 'completed' | 'leave' | 'compensated' | 'missed' | 'in progress';
 
@@ -76,6 +77,9 @@ export function ActivityPage() {
   } | null>(null);
   const [deleteCommitMessage, setDeleteCommitMessage] = useState('');
   const [commitNotice, setCommitNotice] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEscapeKey(() => setDeleteCommitTarget(null), Boolean(deleteCommitTarget));
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -183,6 +187,53 @@ export function ActivityPage() {
   const activeTaskActivity =
     data?.tasks.find((t) => t.task.id === selectedTaskId) ?? data?.tasks[0] ?? null;
 
+  const filteredRows = (activeTaskActivity?.rows ?? []).filter((row) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const matchQ = row.questionNumber != null && `#${row.questionNumber}`.includes(q);
+    const matchNotes = row.notes ? row.notes.toLowerCase().includes(q) : false;
+    const matchDate = row.appDate.includes(q);
+    return matchQ || matchNotes || matchDate;
+  });
+
+  const completedDaysCount = new Set(
+    filteredRows
+      .filter((r) => r.dayStatus === 'completed' || r.dayStatus === 'compensated')
+      .map((r) => r.appDate),
+  ).size;
+
+  const totalLoggedValue = activeTaskActivity
+    ? filteredRows.reduce((sum, r) => {
+        if (activeTaskActivity.task.type === 'DSA') return sum + (r.pointsAwarded ?? 0);
+        if (activeTaskActivity.task.type === 'NUMBER') return sum + (r.count ?? 0);
+        return sum + (r.minutes ?? 0);
+      }, 0)
+    : 0;
+
+  const loggedEntriesCount = filteredRows.filter((r) => r.entryId != null).length;
+
+  const applyQuickRange = (range: 'all' | 'week' | 'month') => {
+    if (range === 'all' || !data?.todayAppDate) {
+      setFromDate('');
+      setToDate('');
+      return;
+    }
+    const todayStr = data.todayAppDate;
+    if (range === 'month') {
+      setFromDate(`${todayStr.slice(0, 7)}-01`);
+      setToDate(todayStr);
+      return;
+    }
+    // This week (Monday to today)
+    const [y, m, d] = todayStr.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const day = dt.getUTCDay();
+    const diffToMon = (day + 6) % 7;
+    dt.setUTCDate(dt.getUTCDate() - diffToMon);
+    setFromDate(dt.toISOString().slice(0, 10));
+    setToDate(todayStr);
+  };
+
   const modalTaskSummary: TaskSummary | null = activeTaskActivity
     ? {
         id: activeTaskActivity.task.id,
@@ -278,6 +329,40 @@ export function ActivityPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-0.5">
+            {(
+              [
+                ['all', 'All'],
+                ['week', 'This Week'],
+                ['month', 'This Month'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => applyQuickRange(key)}
+                className="px-2.5 py-1.5 rounded-[6px] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative">
+            <Search
+              className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search #q or notes..."
+              aria-label="Search activity"
+              className="min-h-[44px] w-44 pl-8 pr-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent-jade)]"
+            />
+          </div>
+
           <input
             type="date"
             aria-label="From date"
@@ -317,12 +402,34 @@ export function ActivityPage() {
         <Card className="py-12 text-center text-xs text-[var(--text-secondary)]">
           No activity yet. Join a task and log your first entry!
         </Card>
-      ) : activeTaskActivity.rows.length === 0 ? (
+      ) : filteredRows.length === 0 ? (
         <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
           No entries found for the selected filter.
         </Card>
       ) : (
         <>
+          {/* Task Summary Stats */}
+          <div className="grid grid-cols-3 gap-3 text-xs">
+            <Card className="py-3 px-4">
+              <p className="text-[11px] text-[var(--text-muted)]">Completed Days</p>
+              <p className="font-mono-tabular text-base font-bold mt-0.5">{completedDaysCount}</p>
+            </Card>
+            <Card className="py-3 px-4">
+              <p className="text-[11px] text-[var(--text-muted)]">Total Logged</p>
+              <p className="font-mono-tabular text-base font-bold text-[var(--accent-jade-text)] mt-0.5">
+                {formatAmount(
+                  totalLoggedValue,
+                  activeTaskActivity.task.type,
+                  activeTaskActivity.task.unit,
+                )}
+              </p>
+            </Card>
+            <Card className="py-3 px-4">
+              <p className="text-[11px] text-[var(--text-muted)]">Logged Entries</p>
+              <p className="font-mono-tabular text-base font-bold mt-0.5">{loggedEntriesCount}</p>
+            </Card>
+          </div>
+
           {/* Desktop Table */}
           <Card className="hidden md:block overflow-x-auto p-0">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
@@ -354,7 +461,7 @@ export function ActivityPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
-                {activeTaskActivity.rows.map((row, idx) => (
+                {filteredRows.map((row, idx) => (
                   <tr
                     key={row.entryId ?? `${row.appDate}-${idx}`}
                     className="hover:bg-[var(--bg-elevated)]/60 transition-colors"
@@ -479,7 +586,7 @@ export function ActivityPage() {
 
           {/* Mobile Stacked Cards */}
           <div className="md:hidden space-y-3">
-            {activeTaskActivity.rows.map((row, idx) => (
+            {filteredRows.map((row, idx) => (
               <Card key={row.entryId ?? `${row.appDate}-${idx}`} className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-mono-tabular font-semibold">{row.appDate}</span>

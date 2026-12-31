@@ -87,9 +87,11 @@ export async function applyApprovedCommit(
               : task.type === 'NUMBER'
                 ? {
                     count: payload.count ?? existing.count,
+                    notes: payload.notes !== undefined ? payload.notes : existing.notes,
                   }
                 : {
                     minutes: payload.minutes ?? existing.minutes,
+                    notes: payload.notes !== undefined ? payload.notes : existing.notes,
                   }),
           },
         });

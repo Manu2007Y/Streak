@@ -7,6 +7,7 @@ import {
   type EntryItem,
 } from '../../types/entries';
 import { type TaskSummary } from '../../types/tasks';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 
@@ -69,6 +70,7 @@ export function LogEntryModal({
   onClose,
   onSaved,
 }: LogEntryModalProps) {
+  useEscapeKey(onClose);
   const isEdit = Boolean(initialEntry);
   const isDsa = task.type === 'DSA';
   const isNumber = task.type === 'NUMBER';
@@ -170,6 +172,7 @@ export function LogEntryModal({
               ...(isEdit ? {} : { taskId: task.id }),
               appDate,
               amount: Number(amount),
+              notes: notes.trim() ? notes.trim() : null,
               ...(requiresCommit ? { commitMessage: commitMessage.trim() } : {}),
             }
           : {
@@ -177,6 +180,7 @@ export function LogEntryModal({
               appDate,
               hours: parsedHours,
               minutes: parsedMinutes,
+              notes: notes.trim() ? notes.trim() : null,
               ...(requiresCommit ? { commitMessage: commitMessage.trim() } : {}),
             };
 
@@ -210,6 +214,9 @@ export function LogEntryModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="log-entry-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <Card className="w-full sm:max-w-md rounded-b-none sm:rounded-[var(--radius-card)] max-h-[90vh] overflow-y-auto space-y-5">
         <div className="flex items-center justify-between">
@@ -321,25 +328,6 @@ export function LogEntryModal({
                 </div>
               )}
 
-              {/* Optional Notes */}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="dsa-notes"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Notes <span className="text-[var(--text-muted)]">(optional)</span>
-                </label>
-                <textarea
-                  id="dsa-notes"
-                  rows={2}
-                  maxLength={2000}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Write your notes (approach, time/space complexity)..."
-                  className="w-full px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent-jade)] resize-y"
-                />
-              </div>
-
               {/* Optional Image Upload */}
               <div className="space-y-2">
                 <span className="block text-xs font-medium text-[var(--text-secondary)]">
@@ -449,6 +437,29 @@ export function LogEntryModal({
               </div>
             </div>
           )}
+
+          {/* Optional Notes (all task types) */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="entry-notes"
+              className="block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Notes <span className="text-[var(--text-muted)]">(optional)</span>
+            </label>
+            <textarea
+              id="entry-notes"
+              rows={2}
+              maxLength={2000}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={
+                isDsa
+                  ? 'Write your notes (approach, time/space complexity)...'
+                  : 'Optional notes...'
+              }
+              className="w-full px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent-jade)] resize-y"
+            />
+          </div>
 
           <div className="space-y-1.5">
             <label

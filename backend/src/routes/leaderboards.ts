@@ -4,7 +4,11 @@ import { requireAuth } from '../middleware/auth.js';
 import { addDays, getAppDate, getMondayOfWeek } from '../rules/clock.js';
 import { rankLeaderboard, type LeaderboardScoreInput } from '../rules/leaderboard.js';
 import { getEntryValue, type TaskType } from '../rules/points.js';
-import { computeDailyStreak, getCompensationRequiredAmount } from '../rules/streak.js';
+import {
+  computeBestDailyStreak,
+  computeDailyStreak,
+  getCompensationRequiredAmount,
+} from '../rules/streak.js';
 import { closePendingDays } from '../services/dayCloser.js';
 import {
   computeRangeTotals,
@@ -66,7 +70,9 @@ function buildTaskLeaderboard(
   const activeMemberships = task.memberships.filter((m) => m.leaveDate === null);
 
   const streakByUser = new Map<string, number>();
+  const bestStreakByUser = new Map<string, number>();
   const todayScoreByUser = new Map<string, number>();
+  const todayMetByUser = new Map<string, boolean>();
 
   for (const m of activeMemberships) {
     let todayScore = 0;
@@ -75,11 +81,13 @@ function buildTaskLeaderboard(
         todayScore += getEntryValue(task.type, e);
       }
     }
-    const dailyStreak =
+    const todayMet =
+      task.dailyMinimum != null ? todayScore >= task.dailyMinimum : todayScore > 0;
+    const { dailyStreak, bestDailyStreak } =
       task.dailyMinimum == null
-        ? 0
+        ? { dailyStreak: 0, bestDailyStreak: 0 }
         : (() => {
-            const todayMet = todayScore >= task.dailyMinimum;
+            const met = todayScore >= task.dailyMinimum;
             const openComp = m.compensations.find(
               (c) => c.targetDate === today && (c.state === 'OFFERED' || c.state === 'ACTIVE'),
             );
@@ -93,18 +101,23 @@ function buildTaskLeaderboard(
             }
             const compTarget = getCompensationRequiredAmount(task.dailyMinimum, missedDayDone);
             const metComp = openComp ? todayScore >= compTarget : false;
-            return computeDailyStreak(
-              m.dayResults,
-              todayMet,
-              m.compensations,
-              openComp
-                ? { state: openComp.state, streakBefore: openComp.streakBefore, met3x: metComp }
-                : null,
-            );
+            const compArg = openComp
+              ? {
+                  state: openComp.state as 'OFFERED' | 'ACTIVE',
+                  streakBefore: openComp.streakBefore,
+                  met3x: metComp,
+                }
+              : null;
+            return {
+              dailyStreak: computeDailyStreak(m.dayResults, met, m.compensations, compArg),
+              bestDailyStreak: computeBestDailyStreak(m.dayResults, met, m.compensations, compArg),
+            };
           })();
 
     streakByUser.set(m.userId, dailyStreak);
+    bestStreakByUser.set(m.userId, bestDailyStreak);
     todayScoreByUser.set(m.userId, todayScore);
+    todayMetByUser.set(m.userId, todayMet);
   }
 
   const weeklyTotals = computeRangeTotals(
@@ -125,7 +138,9 @@ function buildTaskLeaderboard(
       ...r,
       wins: winCounts[r.userId] ?? 0,
       dailyStreak: streakByUser.get(r.userId) ?? 0,
+      bestDailyStreak: bestStreakByUser.get(r.userId) ?? 0,
       todayScore: todayScoreByUser.get(r.userId) ?? 0,
+      todayMet: todayMetByUser.get(r.userId) ?? false,
     }));
 
   const pastWinners = task.periodResults.map((pr) => {
@@ -190,10 +205,14 @@ export function createLeaderboardsRouter(now: () => Date = () => new Date()) {
         });
       }
 
-      for (const t of targetTasks) {
-        await lockCompletedPeriods(currentNow, t.id);
-        await closePendingDays(currentNow, undefined, t.id);
-      }
+      await Promise.all(
+        targetTasks.map((t) =>
+          Promise.all([
+            lockCompletedPeriods(currentNow, t.id),
+            closePendingDays(currentNow, undefined, t.id),
+          ]),
+        ),
+      );
 
       const taskIds = targetTasks.map((t) => t.id);
       const tasksToReturn =

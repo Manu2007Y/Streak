@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import { type TaskSummary, type TaskType, type WeeklyTargetType } from '../../types/tasks';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { Button } from '../ui/Button';
 
 interface TaskFormModalProps {
@@ -10,6 +11,7 @@ interface TaskFormModalProps {
 }
 
 export function TaskFormModal({ editingTask, onClose, onSaved }: TaskFormModalProps) {
+  useEscapeKey(onClose);
   const isEdit = Boolean(editingTask);
 
   const [name, setName] = useState(editingTask?.name ?? '');
@@ -126,6 +128,9 @@ export function TaskFormModal({ editingTask, onClose, onSaved }: TaskFormModalPr
       role="dialog"
       aria-modal="true"
       aria-labelledby="task-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 space-y-4">
         <div className="flex items-center justify-between">

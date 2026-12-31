@@ -205,7 +205,7 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           res.status(400).json({ error: 'Amount must be at least 1' });
           return;
         }
-        createData = { count };
+        createData = { count, notes: data.notes ?? null };
       } else {
         let minutes: number;
         if (data.hours != null || data.minutes != null) {
@@ -221,7 +221,7 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
           res.status(400).json({ error: 'Time must be between 1 minute and 24 hours' });
           return;
         }
-        createData = { minutes };
+        createData = { minutes, notes: data.notes ?? null };
       }
 
       if (isPastDate) {
@@ -363,6 +363,7 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
         updateData = {
           appDate: nextDate,
           count: nextCount,
+          ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
         };
       } else {
         let nextMinutes = existing.minutes;
@@ -382,6 +383,7 @@ export function createEntriesRouter(now: () => Date = () => new Date()) {
         updateData = {
           appDate: nextDate,
           minutes: nextMinutes,
+          ...(parsed.data.notes !== undefined ? { notes: parsed.data.notes } : {}),
         };
       }
 

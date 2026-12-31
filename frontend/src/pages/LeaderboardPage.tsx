@@ -16,7 +16,9 @@ interface RankedRow {
   rank: number;
   wins: number;
   dailyStreak: number;
+  bestDailyStreak?: number;
   todayScore: number;
+  todayMet?: boolean;
 }
 
 interface PastWinnerRow {
@@ -182,16 +184,28 @@ export function LeaderboardPage() {
                                   {row.dailyStreak}
                                   <Flame className="w-3 h-3 fill-[#F97316]" aria-hidden="true" />
                                 </span>
+                                {(row.bestDailyStreak ?? 0) > 0 && (
+                                  <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                                    Best {row.bestDailyStreak}d
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
                                 <span className="font-mono-tabular">
                                   Today:{' '}
-                                  <span className="text-[var(--text-secondary)]">
+                                  <span
+                                    className={
+                                      row.todayMet
+                                        ? 'text-[var(--accent-jade-text)] font-semibold'
+                                        : 'text-[var(--text-secondary)]'
+                                    }
+                                  >
                                     {formatAmount(
                                       row.todayScore,
                                       board.task.type,
                                       board.task.unit,
                                     )}
+                                    {row.todayMet ? ' ✓' : ''}
                                   </span>
                                 </span>
                                 <span className="inline-flex items-center gap-1">
