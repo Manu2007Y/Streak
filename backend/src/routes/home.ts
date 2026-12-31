@@ -253,17 +253,51 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         return { date: d, status };
       });
 
-      const scoredEntries = await prisma.entry.findMany({
-        where: {
-          pointsAwarded: { gt: 0 },
-          questionNumber: { not: null },
-          membership: { userId },
-        },
-        select: {
-          questionNumber: true,
-          membership: { select: { taskId: true } },
-        },
-      });
+      const joinedTaskIds = memberships.map((m) => m.taskId);
+
+      const [scoredEntries, feedEntries] = await Promise.all([
+        prisma.entry.findMany({
+          where: {
+            pointsAwarded: { gt: 0 },
+            questionNumber: { not: null },
+            membership: { userId },
+          },
+          select: {
+            questionNumber: true,
+            membership: { select: { taskId: true } },
+          },
+        }),
+        joinedTaskIds.length > 0
+          ? prisma.entry.findMany({
+              where: {
+                appDate: todayAppDate,
+                membership: {
+                  taskId: { in: joinedTaskIds },
+                  leaveDate: null,
+                },
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 12,
+              select: {
+                id: true,
+                questionNumber: true,
+                difficulty: true,
+                status: true,
+                pointsAwarded: true,
+                minutes: true,
+                count: true,
+                notes: true,
+                createdAt: true,
+                membership: {
+                  select: {
+                    user: { select: { id: true, username: true } },
+                    task: { select: { id: true, name: true, type: true, unit: true } },
+                  },
+                },
+              },
+            })
+          : Promise.resolve([]),
+      ]);
 
       const scoredQuestionsByTask: Record<string, number[]> = {};
       for (const se of scoredEntries) {
@@ -275,12 +309,31 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         }
       }
 
+      const friendsFeed = feedEntries.map((fe) => ({
+        id: fe.id,
+        userId: fe.membership.user.id,
+        username: fe.membership.user.username,
+        taskId: fe.membership.task.id,
+        taskName: fe.membership.task.name,
+        taskType: fe.membership.task.type,
+        taskUnit: fe.membership.task.unit,
+        questionNumber: fe.questionNumber,
+        difficulty: fe.difficulty,
+        status: fe.status,
+        pointsAwarded: fe.pointsAwarded,
+        minutes: fe.minutes,
+        count: fe.count,
+        hasNotes: Boolean(fe.notes),
+        createdAt: fe.createdAt.toISOString(),
+      }));
+
       res.json({
         todayAppDate,
         nextResetAt,
         tasks: taskCards,
         heatmap,
         scoredQuestionsByTask,
+        friendsFeed,
       });
     } catch (err) {
       next(err);

@@ -44,12 +44,31 @@ interface HomeTaskCard extends TaskSummary {
   todayEntries: EntryItem[];
 }
 
+interface FriendsFeedItem {
+  id: string;
+  userId: string;
+  username: string;
+  taskId: string;
+  taskName: string;
+  taskType: 'DSA' | 'TIME' | 'NUMBER';
+  taskUnit: 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
+  questionNumber: number | null;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  status: 'OPTIMAL' | 'SOLVED' | null;
+  pointsAwarded: number;
+  minutes: number | null;
+  count: number | null;
+  hasNotes: boolean;
+  createdAt: string;
+}
+
 interface HomeResponse {
   todayAppDate: string;
   nextResetAt: string;
   tasks: HomeTaskCard[];
   heatmap: { date: string; status: HeatmapCellStatus }[];
   scoredQuestionsByTask: Record<string, number[]>;
+  friendsFeed?: FriendsFeedItem[];
 }
 
 interface SidebarLeaderboardRow {
@@ -103,6 +122,9 @@ export function HomePage() {
   const [scoredByTask, setScoredByTask] = useState<Record<string, number[]>>(
     cachedHome?.scoredQuestionsByTask ?? {},
   );
+  const [friendsFeed, setFriendsFeed] = useState<FriendsFeedItem[]>(
+    cachedHome?.friendsFeed ?? [],
+  );
   const [sidebarBoard, setSidebarBoard] = useState<SidebarLeaderboardData | null>(
     cachedLb
       ? {
@@ -145,6 +167,7 @@ export function HomePage() {
       setHeatmap(res.heatmap);
       setTodayAppDate(res.todayAppDate);
       setScoredByTask(res.scoredQuestionsByTask);
+      setFriendsFeed(res.friendsFeed ?? []);
 
       const targetTask = pickSidebarTask(res.tasks);
       if (targetTask) {
@@ -845,6 +868,51 @@ export function HomePage() {
                   : Array.from({ length: 30 }, (_, i) => ({ date: `${i}`, status: 'empty' as const }))
               }
             />
+          </Card>
+
+          <Card className="space-y-3">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Friends Today
+            </h3>
+            {friendsFeed.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)] py-2">
+                No logs from your group today yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {friendsFeed.map((item) => (
+                  <div key={item.id} className="py-2 text-xs space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text-primary)] truncate">
+                        {item.username} {item.userId === user?.id ? '(You)' : ''}
+                      </span>
+                      <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] shrink-0">
+                        {new Date(item.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-[var(--text-secondary)]">
+                      <span className="font-medium text-[var(--text-primary)]">{item.taskName}</span>
+                      {' • '}
+                      {item.taskType === 'DSA' ? (
+                        <span className="font-mono-tabular">
+                          #{item.questionNumber} {item.difficulty} {item.status} (+{item.pointsAwarded} pts)
+                        </span>
+                      ) : item.taskType === 'NUMBER' ? (
+                        <span className="font-mono-tabular">{item.count ?? 0} logged</span>
+                      ) : (
+                        <span className="font-mono-tabular">
+                          {formatAmount(item.minutes ?? 0, item.taskType, item.taskUnit)}
+                        </span>
+                      )}
+                      {item.hasNotes ? ' 📝' : ''}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
         </div>
       </div>
