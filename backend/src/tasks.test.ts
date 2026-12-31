@@ -40,11 +40,13 @@ describe('Phase 2: Tasks', () => {
   });
 
   it('creates DSA, Time, and Number tasks, lets a second user join with identical rules, and locks rules', async () => {
-    // User 1 creates a DSA task
+    // User 1 creates a DSA task with both daily minimum and 1 Optimal Hard weekly target
     const dsaRes = await user1Agent.post('/tasks').send({
       name: `${TEST_PREFIX} DSA`,
       type: 'DSA',
       dailyMinimum: 2,
+      weeklyTarget: 1,
+      weeklyTargetType: 'HARD_COUNT',
       leavesPerPeriod: 2,
       periodWeeks: 4,
     });
@@ -54,6 +56,7 @@ describe('Phase 2: Tasks', () => {
     expect(dsaRes.body.task.unit).toBe('POINTS');
     expect(dsaRes.body.task.dailyMinimum).toBe(2);
     expect(dsaRes.body.task.weeklyTarget).toBe(1);
+    expect(dsaRes.body.task.weeklyTargetType).toBe('HARD_COUNT');
     expect(dsaRes.body.task.isMember).toBe(true);
 
     const dsaId = dsaRes.body.task.id as string;
@@ -106,10 +109,33 @@ describe('Phase 2: Tasks', () => {
     expect(detailRes.body.task.isMember).toBe(true);
     expect(detailRes.body.task.members).toHaveLength(2);
 
-    // Any user can edit task settings
-    const patchRes = await user2Agent.patch(`/tasks/${dsaId}`).send({ dailyMinimum: 3 });
+    // Non-creator cannot edit task settings (403); creator can edit (200)
+    const forbiddenPatch = await user2Agent.patch(`/tasks/${dsaId}`).send({ dailyMinimum: 3 });
+    expect(forbiddenPatch.status).toBe(403);
+
+    const patchRes = await user1Agent.patch(`/tasks/${dsaId}`).send({ dailyMinimum: 3 });
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.task.dailyMinimum).toBe(3);
+
+    // Weekly-only task (no daily target) works, and task with neither daily nor weekly is rejected (400)
+    const weeklyOnlyRes = await user1Agent.post('/tasks').send({
+      name: `${TEST_PREFIX} Weekly Time`,
+      type: 'TIME',
+      unit: 'HOURS',
+      dailyMinimum: null,
+      weeklyTarget: 5,
+    });
+    expect(weeklyOnlyRes.status).toBe(201);
+    expect(weeklyOnlyRes.body.task.dailyMinimum).toBeNull();
+    expect(weeklyOnlyRes.body.task.weeklyTarget).toBe(300);
+
+    const neitherRes = await user1Agent.post('/tasks').send({
+      name: `${TEST_PREFIX} Empty`,
+      type: 'NUMBER',
+      dailyMinimum: null,
+      weeklyTarget: null,
+    });
+    expect(neitherRes.status).toBe(400);
 
     // User 2 leaves on Dec 20 and re-joins the same day -> continues existing membership & streak
     await user2Agent.post(`/tasks/${dsaId}/leave`);
@@ -135,8 +161,11 @@ describe('Phase 2: Tasks', () => {
     expect(memberships[0].leaveDate).toBe('2026-12-20');
     expect(memberships[1].leaveDate).toBeNull();
 
-    // Any user can delete a task
-    const delRes = await user2Agent.delete(`/tasks/${numRes.body.task.id}`);
+    // Non-creator cannot delete a task (403); creator can delete (200)
+    const forbiddenDel = await user2Agent.delete(`/tasks/${numRes.body.task.id}`);
+    expect(forbiddenDel.status).toBe(403);
+
+    const delRes = await user1Agent.delete(`/tasks/${numRes.body.task.id}`);
     expect(delRes.status).toBe(200);
     expect((await user1Agent.get(`/tasks/${numRes.body.task.id}`)).status).toBe(404);
   });

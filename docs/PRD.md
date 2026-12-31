@@ -10,11 +10,13 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 
 ## 3. Tasks
 - One user creates a task. Others join it and get the same rules.
-- Any user in the group can edit or delete a task.
-- The creator sets: name, type (DSA, time-based or number-based), daily minimum and leave allowance.
-- Time-based: the creator chooses minutes or hours. No weekly target.
-- Number-based: the creator sets a daily minimum number (count) and leave allowance. No weekly target.
-- DSA: daily minimum in points (for example 2). Weekly target of 1 Optimal Hard question is always on.
+- Only the task creator (or an admin) can edit or delete a task.
+- The creator sets: name, type (DSA, time-based or number-based), an optional daily target (with leave allowance), and an optional weekly target. At least one of daily target or weekly target must be set.
+- Time-based: the creator chooses minutes or hours, with optional daily minimum and/or weekly total time target.
+- Number-based: the creator sets an optional daily minimum count and/or weekly total count target.
+- DSA: optional daily minimum in points and/or optional weekly target (either N Optimal Hard questions per week or total weekly points).
+- When both daily and weekly targets are set, the creator chooses whether weekly streak requires all daily targets + weekly target, or only the weekly target.
+- When a task has only a weekly target (no daily target), daily streak, leaves, and compensation do not apply.
 - On re-joining a task on the same day or the next day after leaving, streaks and activity continue. If one or more days were missed in between, streaks start fresh while old history is kept and already-scored question numbers earn no points again.
 
 ## 4. Entries
@@ -55,10 +57,10 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 
 ## 9. Weekly streak
 - Counted in weeks.
-- A week succeeds when every day is completed, on leave or compensated, **and** the weekly target (if any) is met.
+- If the task has a weekly target and requires daily targets (or has only a daily target), a week succeeds when every day from the join date (or Monday) through Sunday is completed, on leave, or compensated, **and** the weekly target (if any) is met.
+- If the task has only a weekly target (or the creator chose weekly-target-only mode), a week succeeds when the weekly target is met by Sunday 5:30 a.m.
 - A failed week resets it to 0.
-- A user who joins mid-week counts that first week toward the weekly streak: every day from the join date through Sunday must be completed, on leave, or compensated, and the weekly target (if any) must be met.
-- If Sunday is missed, the week is decided after the Monday compensation window closes.
+- If Sunday is missed (when daily targets are required), the week is decided after the Monday compensation window closes.
 
 ## 10. Leaderboards
 - One per task, for its members only. No overall score.

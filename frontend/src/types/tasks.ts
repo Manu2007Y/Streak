@@ -1,13 +1,17 @@
 export type TaskType = 'DSA' | 'TIME' | 'NUMBER';
 export type TaskUnit = 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
 
+export type WeeklyTargetType = 'TOTAL' | 'HARD_COUNT';
+
 export interface TaskSummary {
   id: string;
   name: string;
   type: TaskType;
   unit: TaskUnit;
-  dailyMinimum: number;
+  dailyMinimum: number | null;
   weeklyTarget: number | null;
+  weeklyTargetType?: WeeklyTargetType | null;
+  weeklyRequiresDaily?: boolean;
   leavesPerPeriod: number;
   periodWeeks: number;
   creator: { id: string; username: string };
@@ -39,9 +43,14 @@ export function formatAmount(value: number, type: TaskType, unit: TaskUnit): str
   return `${mins} min`;
 }
 
-export function formatWeeklyTarget(task: Pick<TaskSummary, 'type'>): string {
-  if (task.type === 'DSA') {
-    return '1 Optimal Hard / wk';
+export function formatWeeklyTarget(
+  task: Pick<TaskSummary, 'type' | 'unit' | 'weeklyTarget' | 'weeklyTargetType'>,
+): string {
+  if (task.weeklyTarget == null) {
+    return 'No weekly target';
   }
-  return 'No weekly target';
+  if (task.type === 'DSA' && task.weeklyTargetType !== 'TOTAL') {
+    return `${task.weeklyTarget} Optimal Hard / wk`;
+  }
+  return `${formatAmount(task.weeklyTarget, task.type, task.unit)} / wk`;
 }

@@ -55,6 +55,7 @@ export async function closePendingDays(
   });
 
   for (const m of memberships) {
+    if (m.task.dailyMinimum == null) continue;
     const lastDateToClose =
       m.leaveDate && m.leaveDate < yesterday ? m.leaveDate : yesterday;
 
@@ -99,7 +100,7 @@ export async function closePendingDays(
 
       if (openComp) {
         const missedDayDone = totalsByDate.get(openComp.missedDate) ?? 0;
-        const requiredComp = getCompensationRequiredAmount(m.task.dailyMinimum, missedDayDone);
+        const requiredComp = getCompensationRequiredAmount(m.task.dailyMinimum!, missedDayDone);
         if (openComp.state === 'ACTIVE' && total >= requiredComp) {
           await prisma.compensation.update({
             where: { id: openComp.id },
@@ -125,7 +126,7 @@ export async function closePendingDays(
           );
           result = evaluateClosedDay({
             total,
-            dailyMinimum: m.task.dailyMinimum,
+            dailyMinimum: m.task.dailyMinimum!,
             currentStreak: 0, // previous day was missed
             leavesUsedInPeriod,
             leavesPerPeriod: m.task.leavesPerPeriod,

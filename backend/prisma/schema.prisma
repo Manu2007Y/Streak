@@ -73,6 +73,11 @@ enum VoteDecision {
   DENY
 }
 
+enum WeeklyTargetType {
+  TOTAL
+  HARD_COUNT
+}
+
 model User {
   id            String       @id @default(cuid())
   username      String
@@ -104,20 +109,22 @@ model Session {
 }
 
 model Task {
-  id              String         @id @default(cuid())
-  creatorId       String
-  creator         User           @relation("TaskCreator", fields: [creatorId], references: [id])
-  name            String
-  type            TaskType
-  unit            TaskUnit
-  dailyMinimum    Int
-  weeklyTarget    Int?
-  leavesPerPeriod Int
-  periodWeeks     Int
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  memberships     Membership[]
-  periodResults   PeriodResult[]
+  id                  String            @id @default(cuid())
+  creatorId           String
+  creator             User              @relation("TaskCreator", fields: [creatorId], references: [id])
+  name                String
+  type                TaskType
+  unit                TaskUnit
+  dailyMinimum        Int?
+  weeklyTarget        Int?
+  weeklyTargetType    WeeklyTargetType?
+  weeklyRequiresDaily Boolean           @default(true)
+  leavesPerPeriod     Int               @default(0)
+  periodWeeks         Int               @default(1)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  memberships         Membership[]
+  periodResults       PeriodResult[]
 
   @@map("tasks")
 }

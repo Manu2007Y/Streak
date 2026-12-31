@@ -64,14 +64,15 @@ describe('Phase 6: Weekly streak', () => {
     ).toBe(1);
   });
 
-  it('checks time-based weekly target as at least one day with that much time', () => {
+  it('checks time-based weekly target as total weekly time across the week', () => {
     expect(
       isWeeklyTargetMet({
         taskType: 'TIME',
         weeklyTarget: 90,
+        weeklyTargetType: 'TOTAL',
         weekEntries: [
-          { appDate: '2026-12-14', difficulty: null, status: null, minutes: 60 },
-          { appDate: '2026-12-15', difficulty: null, status: null, minutes: 60 },
+          { appDate: '2026-12-14', difficulty: null, status: null, minutes: 40 },
+          { appDate: '2026-12-15', difficulty: null, status: null, minutes: 40 },
         ],
       }),
     ).toBe(false);
@@ -80,12 +81,29 @@ describe('Phase 6: Weekly streak', () => {
       isWeeklyTargetMet({
         taskType: 'TIME',
         weeklyTarget: 90,
+        weeklyTargetType: 'TOTAL',
         weekEntries: [
           { appDate: '2026-12-14', difficulty: null, status: null, minutes: 45 },
-          { appDate: '2026-12-14', difficulty: null, status: null, minutes: 45 },
+          { appDate: '2026-12-15', difficulty: null, status: null, minutes: 45 },
         ],
       }),
     ).toBe(true);
+
+    // Weekly-only task succeeds based on weekly target alone (no daily results required)
+    expect(
+      computeWeeklyStreak({
+        joinDate: '2026-12-14',
+        todayAppDate: '2026-12-21',
+        dayResults: [],
+        compensations: [],
+        entries: [{ appDate: '2026-12-19', difficulty: null, status: null, minutes: 100 }],
+        taskType: 'TIME',
+        weeklyTarget: 90,
+        weeklyTargetType: 'TOTAL',
+        hasDailyTarget: false,
+        weeklyRequiresDaily: false,
+      }),
+    ).toBe(1);
   });
 
   it('counts the joining week for a mid-week joiner when remaining days and weekly target are met', () => {

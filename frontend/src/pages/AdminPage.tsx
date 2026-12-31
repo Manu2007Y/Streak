@@ -44,7 +44,7 @@ interface AdminTaskRow {
   name: string;
   type: TaskType;
   unit: TaskUnit;
-  dailyMinimum: number;
+  dailyMinimum: number | null;
   weeklyTarget: number | null;
   leavesPerPeriod: number;
   periodWeeks: number;
@@ -782,8 +782,11 @@ export function AdminPage() {
                   <div>
                     <p className="text-sm font-semibold text-[var(--text-primary)]">{t.name}</p>
                     <p className="text-[var(--text-muted)]">
-                      {t.type} &bull; Min {formatAmount(t.dailyMinimum, t.type, t.unit)} &bull;{' '}
-                      {t.leavesPerPeriod} leaves / {t.periodWeeks}w
+                      {t.type} &bull;{' '}
+                      {t.dailyMinimum != null
+                        ? `Min ${formatAmount(t.dailyMinimum, t.type, t.unit)}`
+                        : 'Weekly only'}{' '}
+                      &bull; {t.leavesPerPeriod} leaves / {t.periodWeeks}w
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -793,7 +796,7 @@ export function AdminPage() {
                         setEditTask(t);
                         setTaskName(t.name);
                         setTaskUnit(t.unit);
-                        setTaskDailyMin(String(t.dailyMinimum));
+                        setTaskDailyMin(t.dailyMinimum != null ? String(t.dailyMinimum) : '');
                         setTaskLeaves(String(t.leavesPerPeriod));
                         setTaskPeriodWeeks(String(t.periodWeeks));
                       }}

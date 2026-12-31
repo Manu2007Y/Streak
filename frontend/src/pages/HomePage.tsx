@@ -30,6 +30,7 @@ interface HomeTaskCard extends TaskSummary {
   todayMet: boolean;
   dailyStreak: number;
   weeklyStreak: number;
+  weeklyProgress?: number;
   weeklyTargetMet: boolean;
   leavesLeft: number;
   compensation: HomeCompensation | null;
@@ -299,7 +300,13 @@ export function HomePage() {
             <div className="space-y-4">
               {tasks.map((task) => {
                 const comp = task.compensation;
-                const pct = Math.min(100, Math.round((task.todayProgress / task.dailyMinimum) * 100));
+                const hasDailyTarget = task.dailyMinimum != null;
+                const weeklyProg = task.weeklyProgress ?? 0;
+                const pct = hasDailyTarget
+                  ? Math.min(100, Math.round((task.todayProgress / task.dailyMinimum!) * 100))
+                  : task.weeklyTarget
+                    ? Math.min(100, Math.round((weeklyProg / task.weeklyTarget) * 100))
+                    : 0;
 
                 if (comp) {
                   const compPct = Math.min(
@@ -322,8 +329,10 @@ export function HomePage() {
                             {task.name}
                           </Link>
                           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                            {task.type} &bull; {formatAmount(task.dailyMinimum, task.type, task.unit)}{' '}
-                            minimum
+                            {task.type} &bull;{' '}
+                            {hasDailyTarget
+                              ? `${formatAmount(task.dailyMinimum!, task.type, task.unit)} minimum`
+                              : formatWeeklyTarget(task)}
                           </p>
                         </div>
 
@@ -419,8 +428,10 @@ export function HomePage() {
                           {task.name}
                         </Link>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                          {task.type} &bull; {formatAmount(task.dailyMinimum, task.type, task.unit)}{' '}
-                          minimum
+                          {task.type} &bull;{' '}
+                          {hasDailyTarget
+                            ? `${formatAmount(task.dailyMinimum!, task.type, task.unit)} minimum`
+                            : formatWeeklyTarget(task)}
                         </p>
                       </div>
 
@@ -438,31 +449,63 @@ export function HomePage() {
                       </div>
 
                       <div className="sm:hidden text-right shrink-0">
-                        <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
-                          <span>{task.dailyStreak}</span>
-                          <Flame
-                            className={`w-4 h-4 ${
-                              task.dailyStreak > 0
-                                ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
-                                : 'text-[var(--text-muted)]'
-                            }`}
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </div>
-                        <p className="text-[11px] text-[var(--text-muted)]">
-                          {task.dailyStreak}-day streak
-                        </p>
+                        {hasDailyTarget ? (
+                          <>
+                            <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
+                              <span>{task.dailyStreak}</span>
+                              <Flame
+                                className={`w-4 h-4 ${
+                                  task.dailyStreak > 0
+                                    ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
+                                    : 'text-[var(--text-muted)]'
+                                }`}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              {task.dailyStreak}-day streak
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
+                              <span>{task.weeklyStreak}w</span>
+                              <Flame
+                                className={`w-4 h-4 ${
+                                  task.weeklyStreak > 0
+                                    ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
+                                    : 'text-[var(--text-muted)]'
+                                }`}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)]">weekly streak</p>
+                          </>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="flex-1 min-w-0 space-y-1.5">
-                        <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
-                          {formatAmount(task.todayProgress, task.type, task.unit)} /{' '}
-                          {formatAmount(task.dailyMinimum, task.type, task.unit)}{' '}
-                          {task.type === 'DSA' ? 'completed' : 'logged'}
-                        </p>
+                        {hasDailyTarget ? (
+                          <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
+                            {formatAmount(task.todayProgress, task.type, task.unit)} /{' '}
+                            {formatAmount(task.dailyMinimum!, task.type, task.unit)}{' '}
+                            {task.type === 'DSA' ? 'completed' : 'logged'}
+                          </p>
+                        ) : (
+                          <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
+                            {task.type === 'DSA' && task.weeklyTargetType !== 'TOTAL'
+                              ? `${weeklyProg} / ${task.weeklyTarget ?? 0} Optimal Hard this week`
+                              : `${formatAmount(weeklyProg, task.type, task.unit)} / ${formatAmount(
+                                  task.weeklyTarget ?? 0,
+                                  task.type,
+                                  task.unit,
+                                )} this week`}
+                          </p>
+                        )}
 
                         <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                           <motion.div
@@ -476,10 +519,16 @@ export function HomePage() {
                           />
                         </div>
 
-                        {task.todayMet && (
+                        {hasDailyTarget && task.todayMet && (
                           <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-jade-text)]">
                             <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                             <span>Daily minimum met</span>
+                          </p>
+                        )}
+                        {!hasDailyTarget && task.weeklyTargetMet && (
+                          <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-jade-text)]">
+                            <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                            <span>Weekly target met</span>
                           </p>
                         )}
                       </div>
@@ -489,21 +538,41 @@ export function HomePage() {
                       </div>
 
                       <div className="hidden sm:block text-right shrink-0 pl-2">
-                        <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
-                          <span>{task.dailyStreak}</span>
-                          <Flame
-                            className={`w-4 h-4 ${
-                              task.dailyStreak > 0
-                                ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
-                                : 'text-[var(--text-muted)]'
-                            }`}
-                            strokeWidth={1.75}
-                            aria-hidden="true"
-                          />
-                        </div>
-                        <p className="text-[11px] text-[var(--text-muted)]">
-                          {task.dailyStreak}-day streak
-                        </p>
+                        {hasDailyTarget ? (
+                          <>
+                            <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
+                              <span>{task.dailyStreak}</span>
+                              <Flame
+                                className={`w-4 h-4 ${
+                                  task.dailyStreak > 0
+                                    ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
+                                    : 'text-[var(--text-muted)]'
+                                }`}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)]">
+                              {task.dailyStreak}-day streak
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <div className="inline-flex items-center gap-1 font-mono-tabular text-base font-bold text-[var(--accent-ochre-text)]">
+                              <span>{task.weeklyStreak}w</span>
+                              <Flame
+                                className={`w-4 h-4 ${
+                                  task.weeklyStreak > 0
+                                    ? 'text-[var(--accent-ochre)] fill-[var(--accent-ochre)]'
+                                    : 'text-[var(--text-muted)]'
+                                }`}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)]">weekly streak</p>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -589,7 +658,7 @@ export function HomePage() {
                     )}
 
                     <p className="text-xs text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
-                      {task.type === 'DSA' && (
+                      {task.weeklyTarget != null && (
                         <>
                           Weekly target: {formatWeeklyTarget(task)}{' '}
                           <span
@@ -605,9 +674,13 @@ export function HomePage() {
                         </>
                       )}
                       <span className="font-mono-tabular">{task.weeklyStreak}w</span> weekly streak
-                      &bull;{' '}
-                      <span className="font-mono-tabular">{task.leavesLeft}</span>{' '}
-                      {task.leavesLeft === 1 ? 'leave' : 'leaves'} left
+                      {hasDailyTarget && (
+                        <>
+                          {' '}
+                          &bull; <span className="font-mono-tabular">{task.leavesLeft}</span>{' '}
+                          {task.leavesLeft === 1 ? 'leave' : 'leaves'} left
+                        </>
+                      )}
                     </p>
                   </Card>
                 );

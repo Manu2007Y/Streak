@@ -24,7 +24,7 @@ interface ActivityRow {
   pointsAwarded: number | null;
   minutes: number | null;
   count: number | null;
-  dailyMinimum: number;
+  dailyMinimum: number | null;
   dayStatus: ActivityDayStatus;
 }
 
@@ -34,7 +34,7 @@ interface TaskActivity {
     name: string;
     type: TaskType;
     unit: TaskUnit;
-    dailyMinimum: number;
+    dailyMinimum: number | null;
     isMember: boolean;
   };
   rows: ActivityRow[];
@@ -397,7 +397,7 @@ export function ActivityPage() {
                       <>
                         <td className="py-3 px-4 font-mono-tabular">{row.count ?? 0}</td>
                         <td className="py-3 px-4 font-mono-tabular text-[var(--text-secondary)]">
-                          {row.dailyMinimum}
+                          {row.dailyMinimum ?? '—'}
                         </td>
                       </>
                     ) : (
@@ -410,11 +410,13 @@ export function ActivityPage() {
                           )}
                         </td>
                         <td className="py-3 px-4 font-mono-tabular text-[var(--text-secondary)]">
-                          {formatAmount(
-                            row.dailyMinimum,
-                            activeTaskActivity.task.type,
-                            activeTaskActivity.task.unit,
-                          )}
+                          {row.dailyMinimum != null
+                            ? formatAmount(
+                                row.dailyMinimum,
+                                activeTaskActivity.task.type,
+                                activeTaskActivity.task.unit,
+                              )
+                            : '—'}
                         </td>
                       </>
                     )}
@@ -498,7 +500,8 @@ export function ActivityPage() {
                     )
                   ) : activeTaskActivity.task.type === 'NUMBER' ? (
                     <span>
-                      {row.count ?? 0} / Min {row.dailyMinimum}
+                      {row.count ?? 0}
+                      {row.dailyMinimum != null ? ` / Min ${row.dailyMinimum}` : ''}
                     </span>
                   ) : (
                     <span>
@@ -508,11 +511,13 @@ export function ActivityPage() {
                         activeTaskActivity.task.unit,
                       )}{' '}
                       / Min{' '}
-                      {formatAmount(
-                        row.dailyMinimum,
-                        activeTaskActivity.task.type,
-                        activeTaskActivity.task.unit,
-                      )}
+                      {row.dailyMinimum != null
+                        ? formatAmount(
+                            row.dailyMinimum,
+                            activeTaskActivity.task.type,
+                            activeTaskActivity.task.unit,
+                          )
+                        : '—'}
                     </span>
                   )}
                 </div>

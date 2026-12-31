@@ -9,15 +9,21 @@ const createTaskSchema = z.object({
   name: z.string().trim().min(2, 'Task name must be at least 2 characters').max(60),
   type: z.enum(['DSA', 'TIME', 'NUMBER']),
   unit: z.enum(['POINTS', 'MINUTES', 'HOURS', 'COUNT']).optional(),
-  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(100000),
-  leavesPerPeriod: z.number().int().min(0).max(14),
-  periodWeeks: z.number().int().min(1).max(12),
+  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(100000).nullable().optional(),
+  weeklyTarget: z.number().positive('Weekly target must be greater than 0').max(100000).nullable().optional(),
+  weeklyTargetType: z.enum(['TOTAL', 'HARD_COUNT']).nullable().optional(),
+  weeklyRequiresDaily: z.boolean().optional().default(true),
+  leavesPerPeriod: z.number().int().min(0).max(14).optional().default(0),
+  periodWeeks: z.number().int().min(1).max(12).optional().default(1),
 });
 
 const updateTaskSchema = z.object({
   name: z.string().trim().min(2, 'Task name must be at least 2 characters').max(60).optional(),
   unit: z.enum(['POINTS', 'MINUTES', 'HOURS', 'COUNT']).optional(),
-  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(100000).optional(),
+  dailyMinimum: z.number().positive('Daily minimum must be greater than 0').max(100000).nullable().optional(),
+  weeklyTarget: z.number().positive('Weekly target must be greater than 0').max(100000).nullable().optional(),
+  weeklyTargetType: z.enum(['TOTAL', 'HARD_COUNT']).nullable().optional(),
+  weeklyRequiresDaily: z.boolean().optional(),
   leavesPerPeriod: z.number().int().min(0).max(14).optional(),
   periodWeeks: z.number().int().min(1).max(12).optional(),
 });
@@ -51,6 +57,8 @@ tasksRouter.get('/', async (req, res, next) => {
           unit: t.unit,
           dailyMinimum: t.dailyMinimum,
           weeklyTarget: t.weeklyTarget,
+          weeklyTargetType: t.weeklyTargetType,
+          weeklyRequiresDaily: t.weeklyRequiresDaily,
           leavesPerPeriod: t.leavesPerPeriod,
           periodWeeks: t.periodWeeks,
           creator: t.creator,
@@ -100,6 +108,8 @@ tasksRouter.get('/:id', async (req, res, next) => {
         unit: task.unit,
         dailyMinimum: task.dailyMinimum,
         weeklyTarget: task.weeklyTarget,
+        weeklyTargetType: task.weeklyTargetType,
+        weeklyRequiresDaily: task.weeklyRequiresDaily,
         leavesPerPeriod: task.leavesPerPeriod,
         periodWeeks: task.periodWeeks,
         creator: task.creator,
@@ -137,15 +147,39 @@ tasksRouter.post('/', async (req, res, next) => {
           : 'MINUTES';
 
     const dailyMinimum =
-      unit === 'HOURS' ? Math.round(data.dailyMinimum * 60) : Math.round(data.dailyMinimum);
+      data.dailyMinimum != null
+        ? unit === 'HOURS'
+          ? Math.round(data.dailyMinimum * 60)
+          : Math.round(data.dailyMinimum)
+        : null;
 
-    if (dailyMinimum < 1) {
+    if (dailyMinimum !== null && dailyMinimum < 1) {
       res.status(400).json({ error: 'Daily minimum must be at least 1' });
       return;
     }
 
-    // DSA always has 1 Optimal Hard weekly target; TIME and NUMBER have no weekly target.
-    const weeklyTarget = isDsa ? 1 : null;
+    let weeklyTarget: number | null = null;
+    let weeklyTargetType: 'TOTAL' | 'HARD_COUNT' | null = null;
+    if (data.weeklyTarget != null) {
+      weeklyTargetType = isDsa
+        ? data.weeklyTargetType ?? 'HARD_COUNT'
+        : 'TOTAL';
+      weeklyTarget =
+        !isDsa && unit === 'HOURS'
+          ? Math.round(data.weeklyTarget * 60)
+          : Math.round(data.weeklyTarget);
+      if (weeklyTarget < 1) {
+        res.status(400).json({ error: 'Weekly target must be at least 1' });
+        return;
+      }
+    }
+
+    if (dailyMinimum === null && weeklyTarget === null) {
+      res.status(400).json({
+        error: 'Set at least a daily target or a weekly target',
+      });
+      return;
+    }
 
     const today = getAppDate(now());
     const userId = req.user!.id;
@@ -159,8 +193,10 @@ tasksRouter.post('/', async (req, res, next) => {
           unit,
           dailyMinimum,
           weeklyTarget,
-          leavesPerPeriod: data.leavesPerPeriod,
-          periodWeeks: data.periodWeeks,
+          weeklyTargetType,
+          weeklyRequiresDaily: data.weeklyRequiresDaily ?? true,
+          leavesPerPeriod: dailyMinimum != null ? data.leavesPerPeriod : 0,
+          periodWeeks: dailyMinimum != null ? data.periodWeeks : 1,
         },
         include: {
           creator: { select: { id: true, username: true } },
@@ -186,6 +222,8 @@ tasksRouter.post('/', async (req, res, next) => {
         unit: created.unit,
         dailyMinimum: created.dailyMinimum,
         weeklyTarget: created.weeklyTarget,
+        weeklyTargetType: created.weeklyTargetType,
+        weeklyRequiresDaily: created.weeklyRequiresDaily,
         leavesPerPeriod: created.leavesPerPeriod,
         periodWeeks: created.periodWeeks,
         creator: created.creator,
@@ -351,6 +389,11 @@ tasksRouter.patch('/:id', async (req, res, next) => {
       return;
     }
 
+    if (existing.creatorId !== req.user!.id && req.user!.role !== 'ADMIN') {
+      res.status(403).json({ error: 'Only the task creator or an admin can edit this task' });
+      return;
+    }
+
     const nextUnit =
       existing.type === 'TIME' && parsed.data.unit
         ? parsed.data.unit === 'HOURS'
@@ -359,14 +402,45 @@ tasksRouter.patch('/:id', async (req, res, next) => {
         : existing.unit;
 
     const nextDailyMinimum =
-      parsed.data.dailyMinimum != null
-        ? nextUnit === 'HOURS'
-          ? Math.round(parsed.data.dailyMinimum * 60)
-          : Math.round(parsed.data.dailyMinimum)
-        : existing.dailyMinimum;
+      parsed.data.dailyMinimum === null
+        ? null
+        : parsed.data.dailyMinimum !== undefined
+          ? nextUnit === 'HOURS'
+            ? Math.round(parsed.data.dailyMinimum * 60)
+            : Math.round(parsed.data.dailyMinimum)
+          : existing.dailyMinimum;
 
-    if (nextDailyMinimum < 1) {
+    if (nextDailyMinimum !== null && nextDailyMinimum < 1) {
       res.status(400).json({ error: 'Daily minimum must be at least 1' });
+      return;
+    }
+
+    let nextWeeklyTarget = existing.weeklyTarget;
+    let nextWeeklyTargetType = existing.weeklyTargetType;
+
+    if (parsed.data.weeklyTarget === null) {
+      nextWeeklyTarget = null;
+      nextWeeklyTargetType = null;
+    } else if (parsed.data.weeklyTarget !== undefined) {
+      nextWeeklyTargetType =
+        existing.type === 'DSA'
+          ? parsed.data.weeklyTargetType ?? existing.weeklyTargetType ?? 'HARD_COUNT'
+          : 'TOTAL';
+      nextWeeklyTarget =
+        existing.type !== 'DSA' && nextUnit === 'HOURS'
+          ? Math.round(parsed.data.weeklyTarget * 60)
+          : Math.round(parsed.data.weeklyTarget);
+      if (nextWeeklyTarget < 1) {
+        res.status(400).json({ error: 'Weekly target must be at least 1' });
+        return;
+      }
+    } else if (parsed.data.weeklyTargetType !== undefined && nextWeeklyTarget != null) {
+      nextWeeklyTargetType =
+        existing.type === 'DSA' ? parsed.data.weeklyTargetType : 'TOTAL';
+    }
+
+    if (nextDailyMinimum === null && nextWeeklyTarget === null) {
+      res.status(400).json({ error: 'Set at least a daily target or a weekly target' });
       return;
     }
 
@@ -376,6 +450,11 @@ tasksRouter.patch('/:id', async (req, res, next) => {
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(existing.type === 'TIME' ? { unit: nextUnit } : {}),
         dailyMinimum: nextDailyMinimum,
+        weeklyTarget: nextWeeklyTarget,
+        weeklyTargetType: nextWeeklyTargetType,
+        ...(parsed.data.weeklyRequiresDaily !== undefined
+          ? { weeklyRequiresDaily: parsed.data.weeklyRequiresDaily }
+          : {}),
         ...(parsed.data.leavesPerPeriod !== undefined
           ? { leavesPerPeriod: parsed.data.leavesPerPeriod }
           : {}),
@@ -397,6 +476,11 @@ tasksRouter.delete('/:id', async (req, res, next) => {
     const existing = await prisma.task.findUnique({ where: { id: taskId } });
     if (!existing) {
       res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+
+    if (existing.creatorId !== req.user!.id && req.user!.role !== 'ADMIN') {
+      res.status(403).json({ error: 'Only the task creator or an admin can delete this task' });
       return;
     }
 

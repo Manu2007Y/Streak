@@ -18,7 +18,7 @@ function buildTaskLeaderboard(
     name: string;
     type: TaskType;
     unit: string;
-    dailyMinimum: number;
+    dailyMinimum: number | null;
     memberships: {
       userId: string;
       joinDate: string;
@@ -75,29 +75,33 @@ function buildTaskLeaderboard(
         todayScore += getEntryValue(task.type, e);
       }
     }
-    const todayMet = todayScore >= task.dailyMinimum;
-    const openComp = m.compensations.find(
-      (c) => c.targetDate === today && (c.state === 'OFFERED' || c.state === 'ACTIVE'),
-    );
-    let missedDayDone = 0;
-    if (openComp) {
-      for (const e of m.entries) {
-        if (e.appDate === openComp.missedDate) {
-          missedDayDone += getEntryValue(task.type, e);
-        }
-      }
-    }
-    const compTarget = getCompensationRequiredAmount(task.dailyMinimum, missedDayDone);
-    const metComp = openComp ? todayScore >= compTarget : false;
-
-    const dailyStreak = computeDailyStreak(
-      m.dayResults,
-      todayMet,
-      m.compensations,
-      openComp
-        ? { state: openComp.state, streakBefore: openComp.streakBefore, met3x: metComp }
-        : null,
-    );
+    const dailyStreak =
+      task.dailyMinimum == null
+        ? 0
+        : (() => {
+            const todayMet = todayScore >= task.dailyMinimum;
+            const openComp = m.compensations.find(
+              (c) => c.targetDate === today && (c.state === 'OFFERED' || c.state === 'ACTIVE'),
+            );
+            let missedDayDone = 0;
+            if (openComp) {
+              for (const e of m.entries) {
+                if (e.appDate === openComp.missedDate) {
+                  missedDayDone += getEntryValue(task.type, e);
+                }
+              }
+            }
+            const compTarget = getCompensationRequiredAmount(task.dailyMinimum, missedDayDone);
+            const metComp = openComp ? todayScore >= compTarget : false;
+            return computeDailyStreak(
+              m.dayResults,
+              todayMet,
+              m.compensations,
+              openComp
+                ? { state: openComp.state, streakBefore: openComp.streakBefore, met3x: metComp }
+                : null,
+            );
+          })();
 
     streakByUser.set(m.userId, dailyStreak);
     todayScoreByUser.set(m.userId, todayScore);

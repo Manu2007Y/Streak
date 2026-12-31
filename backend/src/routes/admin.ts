@@ -123,7 +123,7 @@ async function syncDayResultForDate(
     where: { id: membershipId },
     include: { task: true },
   });
-  if (!membership) return;
+  if (!membership || membership.task.dailyMinimum == null) return;
 
   const entries = await tx.entry.findMany({
     where: { membershipId, appDate },

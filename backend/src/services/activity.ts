@@ -22,7 +22,7 @@ export interface ActivityRow {
   pointsAwarded: number | null;
   minutes: number | null;
   count: number | null;
-  dailyMinimum: number;
+  dailyMinimum: number | null;
   dayStatus: ActivityDayStatus;
 }
 
@@ -32,7 +32,7 @@ export interface TaskActivity {
     name: string;
     type: TaskType;
     unit: 'POINTS' | 'MINUTES' | 'HOURS' | 'COUNT';
-    dailyMinimum: number;
+    dailyMinimum: number | null;
     isMember: boolean;
   };
   rows: ActivityRow[];
@@ -119,7 +119,13 @@ export async function getUserActivity(
         .reduce((s, e) => s + getEntryValue(task.type, e), 0);
       dayStatusByDate.set(
         todayAppDate,
-        todayTotal >= task.dailyMinimum ? 'completed' : 'in progress',
+        task.dailyMinimum == null
+          ? todayTotal > 0
+            ? 'completed'
+            : 'in progress'
+          : todayTotal >= task.dailyMinimum
+            ? 'completed'
+            : 'in progress',
       );
     }
 
@@ -293,7 +299,7 @@ export function buildActivityHtmlReport(params: {
                         return `<tr>
                           <td class="mono">${escapeHtml(row.appDate)}</td>
                           <td class="mono num strong">${row.count ?? 0}</td>
-                          <td class="mono num muted">${row.dailyMinimum}</td>
+                          <td class="mono num muted">${row.dailyMinimum ?? '—'}</td>
                           <td>${statusPillHtml(row.dayStatus)}</td>
                         </tr>`;
                       }
@@ -301,7 +307,7 @@ export function buildActivityHtmlReport(params: {
                       return `<tr>
                         <td class="mono">${escapeHtml(row.appDate)}</td>
                         <td class="mono num strong">${escapeHtml(formatTimeUnit(row.minutes ?? 0, task.unit))}</td>
-                        <td class="mono num muted">${escapeHtml(formatTimeUnit(row.dailyMinimum, task.unit))}</td>
+                        <td class="mono num muted">${row.dailyMinimum != null ? escapeHtml(formatTimeUnit(row.dailyMinimum, task.unit)) : '—'}</td>
                         <td>${statusPillHtml(row.dayStatus)}</td>
                       </tr>`;
                     })
@@ -311,7 +317,7 @@ export function buildActivityHtmlReport(params: {
               <div class="card-head">
                 <div>
                   <h2>${escapeHtml(task.name)}</h2>
-                  <p class="sub">${escapeHtml(task.type)} &bull; Daily minimum: <span class="mono">${task.type === 'DSA' ? `${task.dailyMinimum} pts` : formatTimeUnit(task.dailyMinimum, task.unit)}</span></p>
+                  <p class="sub">${escapeHtml(task.type)} &bull; ${task.dailyMinimum != null ? `Daily minimum: <span class="mono">${task.type === 'DSA' ? `${task.dailyMinimum} pts` : formatTimeUnit(task.dailyMinimum, task.unit)}</span>` : 'Weekly target task'}</p>
                 </div>
                 <span class="badge">${rows.length} rows</span>
               </div>

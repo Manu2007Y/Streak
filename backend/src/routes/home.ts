@@ -8,7 +8,11 @@ import {
   countLeavesUsedInPeriod,
   getCompensationRequiredAmount,
 } from '../rules/streak.js';
-import { computeWeeklyStreak, isWeeklyTargetMet } from '../rules/weekly.js';
+import {
+  computeWeeklyStreak,
+  getWeeklyProgress,
+  isWeeklyTargetMet,
+} from '../rules/weekly.js';
 import { closePendingDays } from '../services/dayCloser.js';
 
 const WEEK_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
@@ -41,50 +45,68 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
 
       const taskCards = memberships.map((m) => {
         const task = m.task;
+        const hasDailyTarget = task.dailyMinimum != null;
         const todayEntries = m.entries.filter((e) => e.appDate === todayAppDate);
         const todayProgress = todayEntries.reduce(
           (sum, e) => sum + getEntryValue(task.type, e),
           0,
         );
-        const todayMet = todayProgress >= task.dailyMinimum;
+        const todayMet = hasDailyTarget ? todayProgress >= task.dailyMinimum! : false;
 
-        const openComp = m.compensations.find(
-          (c) =>
-            c.targetDate === todayAppDate &&
-            (c.state === 'OFFERED' || c.state === 'ACTIVE'),
-        );
+        const openComp = hasDailyTarget
+          ? m.compensations.find(
+              (c) =>
+                c.targetDate === todayAppDate &&
+                (c.state === 'OFFERED' || c.state === 'ACTIVE'),
+            )
+          : undefined;
         const missedDayDone = openComp
           ? m.entries
               .filter((e) => e.appDate === openComp.missedDate)
               .reduce((sum, e) => sum + getEntryValue(task.type, e), 0)
           : 0;
-        const compTarget = getCompensationRequiredAmount(task.dailyMinimum, missedDayDone);
+        const compTarget = hasDailyTarget
+          ? getCompensationRequiredAmount(task.dailyMinimum!, missedDayDone)
+          : 0;
         const met3x = openComp ? todayProgress >= compTarget : false;
 
-        const dailyStreak = computeDailyStreak(
-          m.dayResults,
-          todayMet,
-          m.compensations,
-          openComp
-            ? {
-                state: openComp.state,
-                streakBefore: openComp.streakBefore,
-                met3x,
-              }
-            : null,
-        );
-        const leavesUsed = countLeavesUsedInPeriod(
-          m.dayResults,
-          todayAppDate,
-          task.periodWeeks,
-        );
-        const leavesLeft = Math.max(0, task.leavesPerPeriod - leavesUsed);
+        const dailyStreak = hasDailyTarget
+          ? computeDailyStreak(
+              m.dayResults,
+              todayMet,
+              m.compensations,
+              openComp
+                ? {
+                    state: openComp.state,
+                    streakBefore: openComp.streakBefore,
+                    met3x,
+                  }
+                : null,
+            )
+          : 0;
+        const leavesUsed = hasDailyTarget
+          ? countLeavesUsedInPeriod(m.dayResults, todayAppDate, task.periodWeeks)
+          : 0;
+        const leavesLeft = hasDailyTarget
+          ? Math.max(0, task.leavesPerPeriod - leavesUsed)
+          : 0;
 
         const resultByDate = new Map(m.dayResults.map((dr) => [dr.appDate, dr.result]));
+        const entryLoggedDates = new Set(
+          m.entries
+            .filter((e) => getEntryValue(task.type, e) > 0)
+            .map((e) => e.appDate),
+        );
         const weekDays = WEEK_LABELS.map((label, idx) => {
           const d = addDays(mondayDate, idx);
           if (d < m.joinDate || d > todayAppDate) {
             return { label, state: 'upcoming' as const };
+          }
+          if (!hasDailyTarget) {
+            return {
+              label,
+              state: entryLoggedDates.has(d) ? ('done' as const) : ('upcoming' as const),
+            };
           }
           if (d === todayAppDate) {
             return { label, state: todayMet ? ('done' as const) : ('upcoming' as const) };
@@ -101,9 +123,15 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
         const currentWeekEntries = m.entries.filter(
           (e) => e.appDate >= mondayDate && e.appDate <= weekSunday,
         );
+        const weeklyProgress = getWeeklyProgress({
+          taskType: task.type,
+          weeklyTargetType: task.weeklyTargetType,
+          weekEntries: currentWeekEntries,
+        });
         const weeklyTargetMet = isWeeklyTargetMet({
           taskType: task.type,
           weeklyTarget: task.weeklyTarget,
+          weeklyTargetType: task.weeklyTargetType,
           weekEntries: currentWeekEntries,
         });
         const weeklyStreak = computeWeeklyStreak({
@@ -114,6 +142,9 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           entries: m.entries,
           taskType: task.type,
           weeklyTarget: task.weeklyTarget,
+          weeklyTargetType: task.weeklyTargetType,
+          hasDailyTarget,
+          weeklyRequiresDaily: task.weeklyRequiresDaily,
         });
 
         return {
@@ -123,6 +154,9 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
           unit: task.unit,
           dailyMinimum: task.dailyMinimum,
           weeklyTarget: task.weeklyTarget,
+          weeklyTargetType: task.weeklyTargetType,
+          weeklyRequiresDaily: task.weeklyRequiresDaily,
+          weeklyProgress,
           leavesPerPeriod: task.leavesPerPeriod,
           periodWeeks: task.periodWeeks,
           joinDate: m.joinDate,
@@ -171,7 +205,9 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
             const total = m.entries
               .filter((e) => e.appDate === todayAppDate)
               .reduce((s, e) => s + getEntryValue(m.task.type, e), 0);
-            if (total >= m.task.dailyMinimum) doneCount += 1;
+            if (m.task.dailyMinimum != null ? total >= m.task.dailyMinimum : total > 0) {
+              doneCount += 1;
+            }
           } else {
             const dr = m.dayResults.find((r) => r.appDate === d);
             if (dr?.result === 'COMPLETED' || dr?.result === 'COMPENSATED') doneCount += 1;
