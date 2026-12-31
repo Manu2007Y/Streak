@@ -14,14 +14,14 @@ describe('Phase 2: Tasks', () => {
   const user2Agent = request.agent(app);
 
   beforeAll(async () => {
-    await user1Agent.post('/auth/signup').send({
-      username: `${TEST_PREFIX}_u1`,
-      password: 'password123',
-    });
-    await user2Agent.post('/auth/signup').send({
-      username: `${TEST_PREFIX}_u2`,
-      password: 'password123',
-    });
+    for (const suffix of ['u1', 'u2']) {
+      const uname = `${TEST_PREFIX}_${suffix}`;
+      await prisma.user.create({
+        data: { username: uname, usernameLower: uname.toLowerCase(), passwordHash: '', role: 'USER' },
+      });
+    }
+    await user1Agent.post('/auth/login').send({ username: `${TEST_PREFIX}_u1` });
+    await user2Agent.post('/auth/login').send({ username: `${TEST_PREFIX}_u2` });
   });
 
   afterAll(async () => {

@@ -291,7 +291,11 @@ export function AdminPage() {
     try {
       await apiFetch('/admin/users', {
         method: 'POST',
-        body: JSON.stringify({ username: newUsername, password: newPassword, role: newRole }),
+        body: JSON.stringify({
+          username: newUsername,
+          ...(newRole === 'ADMIN' ? { password: newPassword } : {}),
+          role: newRole,
+        }),
       });
       setNewUsername('');
       setNewPassword('');
@@ -687,23 +691,25 @@ export function AdminPage() {
                 onChange={(e) => setNewUsername(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
               />
-              <input
-                type="password"
-                placeholder="Temporary password (min 6)"
-                required
-                minLength={6}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
-              />
               <select
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value as 'USER' | 'ADMIN')}
                 className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
               >
-                <option value="USER">USER</option>
-                <option value="ADMIN">ADMIN</option>
+                <option value="USER">USER (Passwordless)</option>
+                <option value="ADMIN">ADMIN (Password Required)</option>
               </select>
+              {newRole === 'ADMIN' && (
+                <input
+                  type="password"
+                  placeholder="Admin password (min 6)"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                />
+              )}
               <Button type="submit" className="w-full">
                 Create User
               </Button>
@@ -735,16 +741,18 @@ export function AdminPage() {
                       <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                       <span>Edit</span>
                     </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => {
-                        setResetTarget(u);
-                        setResetPassword('');
-                      }}
-                    >
-                      <KeyRound className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      <span>Reset Password</span>
-                    </Button>
+                    {u.role === 'ADMIN' && (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setResetTarget(u);
+                          setResetPassword('');
+                        }}
+                      >
+                        <KeyRound className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Reset Password</span>
+                      </Button>
+                    )}
                     {u.id !== currentUser?.id && (
                       <button
                         type="button"

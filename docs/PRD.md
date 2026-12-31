@@ -4,9 +4,9 @@
 One friend group logs daily work, keeps streaks and competes. It runs on honesty: no proof, no LeetCode check or API.
 
 ## 2. Accounts
-- Login with username and password. Usernames are unique, ignoring case.
-- Admin logs in at a separate `/admin/login` page. The admin can change anything.
-- Public sign-up is open (username and password, creating a normal user account). The admin can also create accounts and reset passwords.
+- Login with username only at a single `/login` page. Usernames are unique, ignoring case.
+- There is no public sign-up. Only the admin creates accounts (username only for normal users, username + password for admins).
+- When an admin enters their username on `/login`, the page prompts for their password before signing in and opens `/admin`.
 
 ## 3. Tasks
 - One user creates a task. Others join it and get the same rules.

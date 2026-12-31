@@ -118,11 +118,12 @@ describe('Phase 4: Day closing, leave refill, late entries, and idempotency', ()
   let userId = '';
 
   beforeAll(async () => {
-    const signupRes = await agent.post('/auth/signup').send({
-      username: `${TEST_PREFIX}_u1`,
-      password: 'password123',
+    const uname = `${TEST_PREFIX}_u1`;
+    await prisma.user.create({
+      data: { username: uname, usernameLower: uname.toLowerCase(), passwordHash: '', role: 'USER' },
     });
-    userId = signupRes.body.user.id;
+    const loginRes = await agent.post('/auth/login').send({ username: uname });
+    userId = loginRes.body.user.id;
 
     const taskRes = await agent.post('/tasks').send({
       name: `${TEST_PREFIX} Time`,

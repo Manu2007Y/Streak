@@ -28,7 +28,7 @@ describe('Phase 9: Admin tools & audit log', () => {
     adminId = admin.id;
 
     await adminAgent
-      .post('/auth/admin/login')
+      .post('/auth/login')
       .send({ username: adminUsername, password: adminPassword });
   });
 

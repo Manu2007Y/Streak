@@ -21,9 +21,15 @@ describe('Phase 5: Compensation', () => {
   let task3Id = '';
 
   beforeAll(async () => {
-    await agent1.post('/auth/signup').send({ username: `${TEST_PREFIX}_u1`, password: 'password123' });
-    await agent2.post('/auth/signup').send({ username: `${TEST_PREFIX}_u2`, password: 'password123' });
-    await agent3.post('/auth/signup').send({ username: `${TEST_PREFIX}_u3`, password: 'password123' });
+    for (const suffix of ['u1', 'u2', 'u3']) {
+      const uname = `${TEST_PREFIX}_${suffix}`;
+      await prisma.user.create({
+        data: { username: uname, usernameLower: uname.toLowerCase(), passwordHash: '', role: 'USER' },
+      });
+    }
+    await agent1.post('/auth/login').send({ username: `${TEST_PREFIX}_u1` });
+    await agent2.post('/auth/login').send({ username: `${TEST_PREFIX}_u2` });
+    await agent3.post('/auth/login').send({ username: `${TEST_PREFIX}_u3` });
 
     const r1 = await agent1.post('/tasks').send({
       name: `${TEST_PREFIX} T1`,

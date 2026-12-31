@@ -15,7 +15,7 @@ const createUserSchema = z.object({
     .min(2, 'Username must be at least 2 characters')
     .max(32, 'Username must be at most 32 characters')
     .regex(/^[a-zA-Z0-9_.-]+$/, 'Username may only contain letters, numbers, _, ., -'),
-  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  password: z.string().max(128).optional(),
   role: z.enum(['USER', 'ADMIN']).optional().default('USER'),
 });
 
@@ -28,6 +28,7 @@ const updateUserSchema = z.object({
     .regex(/^[a-zA-Z0-9_.-]+$/)
     .optional(),
   role: z.enum(['USER', 'ADMIN']).optional(),
+  password: z.string().min(6).max(128).optional(),
 });
 
 const resetPasswordSchema = z.object({
@@ -172,6 +173,11 @@ adminRouter.post('/users', async (req, res, next) => {
     }
 
     const { username, password, role } = parsed.data;
+    if (role === 'ADMIN' && (!password || password.length < 6)) {
+      res.status(400).json({ error: 'Password (min 6 characters) is required for ADMIN accounts' });
+      return;
+    }
+
     const usernameLower = username.toLowerCase();
 
     const existing = await prisma.user.findUnique({ where: { usernameLower } });
@@ -180,7 +186,8 @@ adminRouter.post('/users', async (req, res, next) => {
       return;
     }
 
-    const passwordHash = await hashPassword(password);
+    const passwordHash =
+      role === 'ADMIN' && password ? await hashPassword(password) : '';
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
         data: { username, usernameLower, passwordHash, role },
@@ -225,6 +232,21 @@ adminRouter.patch('/users/:id', async (req, res, next) => {
       }
     }
 
+    if (
+      parsed.data.role === 'ADMIN' &&
+      !existing.passwordHash &&
+      !parsed.data.password
+    ) {
+      res.status(400).json({
+        error: 'A password (min 6 characters) is required when promoting a user to ADMIN',
+      });
+      return;
+    }
+
+    const nextPasswordHash = parsed.data.password
+      ? await hashPassword(parsed.data.password)
+      : undefined;
+
     const updated = await prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
         where: { id: userId },
@@ -236,6 +258,7 @@ adminRouter.patch('/users/:id', async (req, res, next) => {
               }
             : {}),
           ...(parsed.data.role ? { role: parsed.data.role } : {}),
+          ...(nextPasswordHash !== undefined ? { passwordHash: nextPasswordHash } : {}),
         },
         select: { id: true, username: true, role: true, createdAt: true },
       });

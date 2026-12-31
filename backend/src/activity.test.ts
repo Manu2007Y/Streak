@@ -34,17 +34,20 @@ describe('Phase 8: My Activity and HTML Report', () => {
       },
     });
     await adminAgent
-      .post('/auth/admin/login')
+      .post('/auth/login')
       .send({ username: adminUsername, password: adminPassword });
 
+    await adminAgent.post('/admin/users').send({ username: `${TEST_PREFIX}_u1` });
+    await adminAgent.post('/admin/users').send({ username: `${TEST_PREFIX}_u2` });
+
     const u1 = await user1Agent
-      .post('/auth/signup')
-      .send({ username: `${TEST_PREFIX}_u1`, password: 'password123' });
+      .post('/auth/login')
+      .send({ username: `${TEST_PREFIX}_u1` });
     user1Id = u1.body.user.id;
 
     await user2Agent
-      .post('/auth/signup')
-      .send({ username: `${TEST_PREFIX}_u2`, password: 'password123' });
+      .post('/auth/login')
+      .send({ username: `${TEST_PREFIX}_u2` });
 
     const r1 = await user1Agent.post('/tasks').send({
       name: `${TEST_PREFIX} DSA`,
@@ -99,6 +102,9 @@ describe('Phase 8: My Activity and HTML Report', () => {
 
   afterAll(async () => {
     await prisma.task.deleteMany({ where: { name: { startsWith: TEST_PREFIX } } });
+    await prisma.auditLog.deleteMany({
+      where: { admin: { usernameLower: { startsWith: TEST_PREFIX.toLowerCase() } } },
+    });
     await prisma.user.deleteMany({
       where: { usernameLower: { startsWith: TEST_PREFIX.toLowerCase() } },
     });

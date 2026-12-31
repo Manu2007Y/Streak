@@ -38,14 +38,14 @@ describe('Phase 3: Entries API', () => {
   let timeTaskId = '';
 
   beforeAll(async () => {
-    await user1Agent.post('/auth/signup').send({
-      username: `${TEST_PREFIX}_u1`,
-      password: 'password123',
-    });
-    await user2Agent.post('/auth/signup').send({
-      username: `${TEST_PREFIX}_u2`,
-      password: 'password123',
-    });
+    for (const suffix of ['u1', 'u2']) {
+      const uname = `${TEST_PREFIX}_${suffix}`;
+      await prisma.user.create({
+        data: { username: uname, usernameLower: uname.toLowerCase(), passwordHash: '', role: 'USER' },
+      });
+    }
+    await user1Agent.post('/auth/login').send({ username: `${TEST_PREFIX}_u1` });
+    await user2Agent.post('/auth/login').send({ username: `${TEST_PREFIX}_u2` });
 
     const dsaRes = await user1Agent.post('/tasks').send({
       name: `${TEST_PREFIX} DSA`,

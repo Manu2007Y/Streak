@@ -42,15 +42,26 @@ describe('Phase 1: Accounts', () => {
     expect(adminRes.status).toBe(401);
   });
 
-  it('allows admin login at /auth/admin/login, refuses at /auth/login', async () => {
-    const wrongEndpoint = await request(app)
+  it('uses 2-step password verification for admin at /auth/login and removes /auth/admin/login & /auth/signup', async () => {
+    const unknownRes = await request(app)
       .post('/auth/login')
-      .send({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
-    expect(wrongEndpoint.status).toBe(401);
+      .send({ username: `${TEST_PREFIX}_missing` });
+    expect(unknownRes.status).toBe(404);
+
+    const step1 = await request(app)
+      .post('/auth/login')
+      .send({ username: ADMIN_USERNAME.toUpperCase() });
+    expect(step1.status).toBe(200);
+    expect(step1.body.requiresPassword).toBe(true);
+
+    const wrongPw = await request(app)
+      .post('/auth/login')
+      .send({ username: ADMIN_USERNAME, password: 'wrong-password' });
+    expect(wrongPw.status).toBe(401);
 
     const adminAgent = request.agent(app);
     const loginRes = await adminAgent
-      .post('/auth/admin/login')
+      .post('/auth/login')
       .send({ username: ADMIN_USERNAME.toUpperCase(), password: ADMIN_PASSWORD });
 
     expect(loginRes.status).toBe(200);
@@ -59,62 +70,63 @@ describe('Phase 1: Accounts', () => {
     const meRes = await adminAgent.get('/auth/me');
     expect(meRes.status).toBe(200);
     expect(meRes.body.user.username).toBe(ADMIN_USERNAME);
+
+    expect((await request(app).post('/auth/signup').send({ username: 'x', password: 'password123' })).status).toBe(404);
+    expect((await request(app).post('/auth/admin/login').send({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD })).status).toBe(404);
   });
 
-  it('hashes passwords with argon2 and refuses case-insensitive duplicate usernames', async () => {
+  it('creates passwordless USERs, hashes ADMIN passwords with argon2, and refuses duplicate usernames', async () => {
     const adminAgent = request.agent(app);
     await adminAgent
-      .post('/auth/admin/login')
+      .post('/auth/login')
       .send({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
 
     const newUsername = `${TEST_PREFIX}_Rohit`;
     const createRes = await adminAgent.post('/admin/users').send({
       username: newUsername,
-      password: 'rohit-password-1',
     });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.user.username).toBe(newUsername);
     expect(createRes.body.user.passwordHash).toBeUndefined();
 
-    const dbUser = await prisma.user.findUnique({
-      where: { usernameLower: newUsername.toLowerCase() },
-    });
-    expect(dbUser).not.toBeNull();
-    expect(dbUser!.passwordHash.startsWith('$argon2id$')).toBe(true);
-
     const dupRes = await adminAgent.post('/admin/users').send({
       username: newUsername.toLowerCase(),
-      password: 'another-password',
     });
     expect(dupRes.status).toBe(409);
+
+    const secondAdmin = `${TEST_PREFIX}_Admin2`;
+    const createAdminRes = await adminAgent.post('/admin/users').send({
+      username: secondAdmin,
+      role: 'ADMIN',
+      password: 'admin2-password',
+    });
+    expect(createAdminRes.status).toBe(201);
+
+    const dbAdmin = await prisma.user.findUnique({
+      where: { usernameLower: secondAdmin.toLowerCase() },
+    });
+    expect(dbAdmin).not.toBeNull();
+    expect(dbAdmin!.passwordHash.startsWith('$argon2id$')).toBe(true);
   });
 
-  it('blocks normal users from all admin actions and supports password reset + logout', async () => {
+  it('blocks normal users from all admin actions and supports passwordless user login + logout', async () => {
     const adminAgent = request.agent(app);
     await adminAgent
-      .post('/auth/admin/login')
+      .post('/auth/login')
       .send({ username: ADMIN_USERNAME, password: ADMIN_PASSWORD });
 
     const username = `${TEST_PREFIX}_arnav`;
-    const initialPassword = 'initial-password-1';
     const created = await adminAgent.post('/admin/users').send({
       username,
-      password: initialPassword,
     });
     const userId = created.body.user.id as string;
 
-    // Normal user cannot log in at /auth/admin/login
-    const badAdminLogin = await request(app)
-      .post('/auth/admin/login')
-      .send({ username, password: initialPassword });
-    expect(badAdminLogin.status).toBe(401);
-
-    // Normal user logs in at /auth/login
+    // Normal user logs in at /auth/login with username only
     const userAgent = request.agent(app);
     const loginRes = await userAgent
       .post('/auth/login')
-      .send({ username, password: initialPassword });
+      .send({ username: username.toUpperCase() });
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.user.role).toBe('USER');
 
@@ -124,7 +136,7 @@ describe('Phase 1: Accounts', () => {
       (
         await userAgent
           .post('/admin/users')
-          .send({ username: `${TEST_PREFIX}_blocked`, password: 'password123' })
+          .send({ username: `${TEST_PREFIX}_blocked` })
       ).status,
     ).toBe(403);
     expect(
@@ -135,60 +147,8 @@ describe('Phase 1: Accounts', () => {
       ).status,
     ).toBe(403);
 
-    // Admin resets password -> invalidates existing user session
-    const resetRes = await adminAgent
-      .post(`/admin/users/${userId}/reset-password`)
-      .send({ password: 'new-password-2' });
-    expect(resetRes.status).toBe(200);
-
-    const staleMe = await userAgent.get('/auth/me');
-    expect(staleMe.status).toBe(401);
-
-    // Old password fails, new password succeeds, then logout clears session
-    const oldLogin = await userAgent
-      .post('/auth/login')
-      .send({ username, password: initialPassword });
-    expect(oldLogin.status).toBe(401);
-
-    const newLogin = await userAgent
-      .post('/auth/login')
-      .send({ username, password: 'new-password-2' });
-    expect(newLogin.status).toBe(200);
-
     const logoutRes = await userAgent.post('/auth/logout');
     expect(logoutRes.status).toBe(200);
     expect((await userAgent.get('/auth/me')).status).toBe(401);
-  });
-
-  it('allows public signup as USER, hashes password, and refuses case-insensitive duplicates', async () => {
-    const signupAgent = request.agent(app);
-    const username = `${TEST_PREFIX}_PublicUser`;
-
-    const res = await signupAgent.post('/auth/signup').send({
-      username,
-      password: 'public-password-1',
-      role: 'ADMIN', // must be ignored
-    });
-
-    expect(res.status).toBe(201);
-    expect(res.body.user.username).toBe(username);
-    expect(res.body.user.role).toBe('USER');
-
-    const dbUser = await prisma.user.findUnique({
-      where: { usernameLower: username.toLowerCase() },
-    });
-    expect(dbUser).not.toBeNull();
-    expect(dbUser!.role).toBe('USER');
-    expect(dbUser!.passwordHash.startsWith('$argon2id$')).toBe(true);
-
-    const meRes = await signupAgent.get('/auth/me');
-    expect(meRes.status).toBe(200);
-    expect(meRes.body.user.role).toBe('USER');
-
-    const dupRes = await request(app).post('/auth/signup').send({
-      username: username.toLowerCase(),
-      password: 'another-password-1',
-    });
-    expect(dupRes.status).toBe(409);
   });
 });

@@ -42,7 +42,7 @@ describe('Past-day commits and unanimous peer approval', () => {
     await alice.post('/auth/login').send({ username: `${PREFIX}_alice`, password: 'pass1234' });
     await bob.post('/auth/login').send({ username: `${PREFIX}_bob`, password: 'pass1234' });
     await charlie.post('/auth/login').send({ username: `${PREFIX}_charlie`, password: 'pass1234' });
-    await admin.post('/auth/admin/login').send({ username: `${PREFIX}_admin`, password: 'pass1234' });
+    await admin.post('/auth/login').send({ username: `${PREFIX}_admin`, password: 'pass1234' });
 
     const taskRes = await alice.post('/tasks').send({
       name: 'Reading',

@@ -89,7 +89,7 @@ function ProtectedShell() {
   );
 }
 
-function PublicLoginRoute({ mode }: { mode: 'user' | 'admin' }) {
+function PublicLoginRoute() {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -101,12 +101,12 @@ function PublicLoginRoute({ mode }: { mode: 'user' | 'admin' }) {
   }
 
   if (user) {
-    return <Navigate to={user.role === 'ADMIN' && mode === 'admin' ? '/admin' : '/'} replace />;
+    return <Navigate to={user.role === 'ADMIN' ? '/admin' : '/'} replace />;
   }
 
   return (
     <Suspense fallback={<RouteFallback />}>
-      <LoginPage mode={mode} />
+      <LoginPage />
     </Suspense>
   );
 }
@@ -118,8 +118,8 @@ export default function App() {
         <AuthProvider>
           <BrowserRouter>
             <Routes>
-              <Route path="/login" element={<PublicLoginRoute mode="user" />} />
-              <Route path="/admin/login" element={<PublicLoginRoute mode="admin" />} />
+              <Route path="/login" element={<PublicLoginRoute />} />
+              <Route path="/admin/login" element={<Navigate to="/login" replace />} />
               <Route path="/*" element={<ProtectedShell />} />
             </Routes>
           </BrowserRouter>

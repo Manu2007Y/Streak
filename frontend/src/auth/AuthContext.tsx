@@ -7,12 +7,15 @@ export interface AuthUser {
   role: 'USER' | 'ADMIN';
 }
 
+export interface LoginResult {
+  requiresPassword: boolean;
+  user?: AuthUser;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
-  signup: (username: string, password: string) => Promise<void>;
-  adminLogin: (username: string, password: string) => Promise<void>;
+  login: (username: string, password?: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
 }
 
@@ -42,28 +45,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = async (username: string, password: string) => {
-    const res = await apiFetch<{ user: AuthUser }>('/auth/login', {
+  const login = async (username: string, password?: string): Promise<LoginResult> => {
+    const res = await apiFetch<{ requiresPassword?: boolean; user?: AuthUser }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        username,
+        ...(password !== undefined ? { password } : {}),
+      }),
     });
-    setUser(res.user);
-  };
-
-  const signup = async (username: string, password: string) => {
-    const res = await apiFetch<{ user: AuthUser }>('/auth/signup', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
-    setUser(res.user);
-  };
-
-  const adminLogin = async (username: string, password: string) => {
-    const res = await apiFetch<{ user: AuthUser }>('/auth/admin/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
-    setUser(res.user);
+    if (res.requiresPassword) {
+      return { requiresPassword: true };
+    }
+    if (res.user) {
+      setUser(res.user);
+    }
+    return { requiresPassword: false, user: res.user };
   };
 
   const logout = async () => {
@@ -72,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, adminLogin, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
