@@ -18,7 +18,12 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Skeleton } from '../components/ui/Skeleton';
-import { formatAmount, formatWeeklyTarget, type TaskSummary } from '../types/tasks';
+import {
+  formatAmount,
+  formatWeeklyTarget,
+  getTaskCadenceLabel,
+  type TaskSummary,
+} from '../types/tasks';
 
 export function TasksPage() {
   const { user } = useAuth();
@@ -152,7 +157,17 @@ export function TasksPage() {
                     >
                       {task.name}
                     </Link>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                          task.dailyMinimum != null
+                            ? 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                            : 'bg-[var(--accent-slate-soft)] border-[var(--accent-slate)]/35 text-[var(--accent-slate-text)]'
+                        }`}
+                      >
+                        {getTaskCadenceLabel(task)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                       {task.type === 'DSA' ? (
                         <Code2 className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
                       ) : task.type === 'NUMBER' ? (
@@ -160,8 +175,9 @@ export function TasksPage() {
                       ) : (
                         <Timer className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
                       )}
-                      <span>{task.type}</span>
-                    </span>
+                        <span>{task.type}</span>
+                      </span>
+                    </div>
                   </div>
 
                   <div className="text-xs text-[var(--text-secondary)] space-y-1">

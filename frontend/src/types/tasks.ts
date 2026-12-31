@@ -54,3 +54,11 @@ export function formatWeeklyTarget(
   }
   return `${formatAmount(task.weeklyTarget, task.type, task.unit)} / wk`;
 }
+
+export function getTaskCadenceLabel(
+  task: Pick<TaskSummary, 'dailyMinimum' | 'weeklyTarget'>,
+): 'Daily Only' | 'Weekly Only' | 'Daily + Weekly' {
+  if (task.dailyMinimum != null && task.weeklyTarget != null) return 'Daily + Weekly';
+  if (task.dailyMinimum != null) return 'Daily Only';
+  return 'Weekly Only';
+}

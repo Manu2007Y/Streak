@@ -13,7 +13,12 @@ import { Card } from '../components/ui/Card';
 import { Skeleton } from '../components/ui/Skeleton';
 import { StatusPill } from '../components/ui/StatusPill';
 import { type EntryItem } from '../types/entries';
-import { formatAmount, formatWeeklyTarget, type TaskSummary } from '../types/tasks';
+import {
+  formatAmount,
+  formatWeeklyTarget,
+  getTaskCadenceLabel,
+  type TaskSummary,
+} from '../types/tasks';
 import { useResetCountdown } from '../utils/countdown';
 
 type SidebarPeriod = 'weekly' | 'monthly';
@@ -330,12 +335,23 @@ export function HomePage() {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <Link
-                            to={`/tasks/${task.id}`}
-                            className="text-base font-semibold text-[var(--text-primary)] hover:underline underline-offset-4"
-                          >
-                            {task.name}
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              to={`/tasks/${task.id}`}
+                              className="text-base font-semibold text-[var(--text-primary)] hover:underline underline-offset-4"
+                            >
+                              {task.name}
+                            </Link>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                                hasDailyTarget
+                                  ? 'bg-[var(--bg-surface)]/80 border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                                  : 'bg-[var(--accent-slate-soft)] border-[var(--accent-slate)]/35 text-[var(--accent-slate-text)]'
+                              }`}
+                            >
+                              {getTaskCadenceLabel(task)}
+                            </span>
+                          </div>
                           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                             {task.type} &bull;{' '}
                             {hasDailyTarget
@@ -429,12 +445,23 @@ export function HomePage() {
                   <Card key={task.id} className="space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <Link
-                          to={`/tasks/${task.id}`}
-                          className="text-base font-semibold text-[var(--text-primary)] hover:underline underline-offset-4"
-                        >
-                          {task.name}
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/tasks/${task.id}`}
+                            className="text-base font-semibold text-[var(--text-primary)] hover:underline underline-offset-4"
+                          >
+                            {task.name}
+                          </Link>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                              hasDailyTarget
+                                ? 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                                : 'bg-[var(--accent-slate-soft)] border-[var(--accent-slate)]/35 text-[var(--accent-slate-text)]'
+                            }`}
+                          >
+                            {getTaskCadenceLabel(task)}
+                          </span>
+                        </div>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                           {task.type} &bull;{' '}
                           {hasDailyTarget
