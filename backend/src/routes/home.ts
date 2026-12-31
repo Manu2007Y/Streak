@@ -53,7 +53,12 @@ export function createHomeRouter(now: () => Date = () => new Date()) {
             c.targetDate === todayAppDate &&
             (c.state === 'OFFERED' || c.state === 'ACTIVE'),
         );
-        const compTarget = getCompensationRequiredAmount(task.dailyMinimum);
+        const missedDayDone = openComp
+          ? m.entries
+              .filter((e) => e.appDate === openComp.missedDate)
+              .reduce((sum, e) => sum + getEntryValue(task.type, e), 0)
+          : 0;
+        const compTarget = getCompensationRequiredAmount(task.dailyMinimum, missedDayDone);
         const met3x = openComp ? todayProgress >= compTarget : false;
 
         const dailyStreak = computeDailyStreak(

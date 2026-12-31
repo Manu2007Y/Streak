@@ -47,12 +47,11 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 ## 8. Compensation
 - Offered when a day is missed, no leave is left and the streak was above 0.
 - The streak shows 0. The user has until the next 5:30 a.m. to press **Compensate**.
-- Required that day: 2x the daily minimum for the missed day, plus 1x for today (3x in total).
+- Required that day: 2x the remaining uncompleted work from the missed day (`2 × (dailyMinimum - missedDayDone)`), plus 1x for today (`dailyMinimum`). For example, if the daily minimum is 60 min and 20 min was done yesterday, 40 min remained, so `2 × 40 + 60 = 140 min` is required today.
 - Success restores the streak and counts both days: 31 becomes 33.
 - Failure, or two missed days in a row without leave, ends the streak.
 - No limit on how often it is used.
 - The extra work counts in full on leaderboards, on the day it is done.
-- Partial work on the missed day does not reduce the 2x.
 
 ## 9. Weekly streak
 - Counted in weeks.
@@ -64,7 +63,7 @@ One friend group logs daily work, keeps streaks and competes. It runs on honesty
 ## 10. Leaderboards
 - One per task, for its members only. No overall score.
 - Weekly and monthly only. No daily winner.
-- Ranked by points (DSA) or time (time-based). Ties are shared.
+- Ranked by points (DSA), time (time-based), or count (number-based). Ties are shared. Each member's current daily streak and today's activity for that task are displayed (for visibility only, not used in ranking).
 - Results lock when the period ends, and recalculate if a past entry in that period is edited or deleted (or overridden by the admin). Each user's number of wins is shown.
 - No winner if the task has one member or everyone scored 0.
 

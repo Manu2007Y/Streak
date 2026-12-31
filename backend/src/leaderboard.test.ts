@@ -127,6 +127,13 @@ describe('Phase 7: Leaderboards API, locking, and month reset', () => {
     expect(lbJan.status).toBe(200);
     expect(lbJan.body.currentMonthKey).toBe('2027-01');
     expect(lbJan.body.monthly.every((r: { score: number }) => r.score === 0)).toBe(true);
+    expect(typeof lbJan.body.weekly[0].dailyStreak).toBe('number');
+    expect(typeof lbJan.body.weekly[0].todayScore).toBe('number');
+
+    const allBoardsRes = await agent1.get('/leaderboards');
+    expect(allBoardsRes.status).toBe(200);
+    expect(Array.isArray(allBoardsRes.body.leaderboards)).toBe(true);
+    expect(allBoardsRes.body.leaderboards.length).toBeGreaterThanOrEqual(1);
 
     const decMonth = lbJan.body.pastWinners.find(
       (p: { periodType: string; periodKey: string }) =>

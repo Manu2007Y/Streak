@@ -64,7 +64,7 @@ describe('Phase 5: Compensation', () => {
     await prisma.$disconnect();
   });
 
-  it('restores a 31-day streak to 33 with 3x work (partial missed-day work does not reduce 2x)', async () => {
+  it('restores a 31-day streak to 33 using 2x remaining missed-day work + 1x today', async () => {
     const startDate = '2026-11-01';
     const m = await prisma.membership.findFirstOrThrow({ where: { taskId: task1Id } });
     await prisma.membership.update({ where: { id: m.id }, data: { joinDate: startDate } });
@@ -77,11 +77,11 @@ describe('Phase 5: Compensation', () => {
     }));
     await prisma.dayResult.createMany({ data: dayResults });
 
-    // Dec 2: partial work (20 min < 30 min) -> missed
+    // Dec 2: partial work (20 min < 30 min) -> remaining 10 min -> compensation target = 2*10 + 30 = 50 min
     fakeNow = new Date('2026-12-02T01:00:00.000Z');
     await agent1.post('/entries').send({ taskId: task1Id, amount: 20 });
 
-    // Dec 3: Dec 2 closes as MISSED -> compensation OFFERED for Dec 3 with target 90 (3x)
+    // Dec 3: Dec 2 closes as MISSED -> compensation OFFERED for Dec 3 with target 50
     fakeNow = new Date('2026-12-03T01:00:00.000Z');
     const homeDec3 = await agent1.get('/home');
     expect(homeDec3.status).toBe(200);
@@ -89,20 +89,20 @@ describe('Phase 5: Compensation', () => {
     expect(homeDec3.body.tasks[0].compensation).toMatchObject({
       state: 'OFFERED',
       streakBefore: 31,
-      targetAmount: 90,
+      targetAmount: 50,
       missedDate: '2026-12-02',
     });
 
-    // Activate compensation and log 90 min (3x)
+    // Activate compensation and log 50 min (2*10 + 30)
     const compRes = await agent1.post(`/tasks/${task1Id}/compensate`);
     expect(compRes.status).toBe(200);
     expect(compRes.body.compensation.state).toBe('ACTIVE');
 
-    await agent1.post('/entries').send({ taskId: task1Id, amount: 90 });
+    await agent1.post('/entries').send({ taskId: task1Id, amount: 50 });
 
     // Still on Dec 3, streak already shows restored 33
-    const homeAfter90 = await agent1.get('/home');
-    expect(homeAfter90.body.tasks[0].dailyStreak).toBe(33);
+    const homeAfter50 = await agent1.get('/home');
+    expect(homeAfter50.body.tasks[0].dailyStreak).toBe(33);
 
     // Advance to Dec 4 -> Dec 3 closes as COMPENSATED and streak remains 33
     fakeNow = new Date('2026-12-04T01:00:00.000Z');

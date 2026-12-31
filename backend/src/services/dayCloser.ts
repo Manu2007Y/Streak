@@ -33,13 +33,18 @@ async function getMembershipTotalsByDate(
  * Idempotently close all unclosed days up to yesterday (`todayAppDate - 1`)
  * for all active memberships, including compensation offers and resolution.
  */
-export async function closePendingDays(now: Date, userId?: string): Promise<void> {
+export async function closePendingDays(
+  now: Date,
+  userId?: string,
+  taskId?: string,
+): Promise<void> {
   const today = getAppDate(now);
   const yesterday = addDays(today, -1);
 
   const memberships = await prisma.membership.findMany({
     where: {
       ...(userId ? { userId } : {}),
+      ...(taskId ? { taskId } : {}),
       OR: [{ leaveDate: null }, { leaveDate: { gte: yesterday } }],
     },
     include: {
@@ -93,8 +98,9 @@ export async function closePendingDays(now: Date, userId?: string): Promise<void
       let result: DayStatus;
 
       if (openComp) {
-        const required3x = getCompensationRequiredAmount(m.task.dailyMinimum);
-        if (openComp.state === 'ACTIVE' && total >= required3x) {
+        const missedDayDone = totalsByDate.get(openComp.missedDate) ?? 0;
+        const requiredComp = getCompensationRequiredAmount(m.task.dailyMinimum, missedDayDone);
+        if (openComp.state === 'ACTIVE' && total >= requiredComp) {
           await prisma.compensation.update({
             where: { id: openComp.id },
             data: { state: 'SUCCEEDED' },

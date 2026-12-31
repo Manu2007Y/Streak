@@ -1,10 +1,11 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { Award, Trophy } from 'lucide-react';
+import { Award, ChevronDown, Flame, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { Card } from '../components/ui/Card';
-import { formatAmount, type TaskSummary, type TaskType, type TaskUnit } from '../types/tasks';
+import { Skeleton } from '../components/ui/Skeleton';
+import { formatAmount, type TaskType, type TaskUnit } from '../types/tasks';
 
 type PeriodTab = 'weekly' | 'monthly';
 
@@ -13,8 +14,9 @@ interface RankedRow {
   username: string;
   score: number;
   rank: number;
-  isTied: boolean;
   wins: number;
+  dailyStreak: number;
+  todayScore: number;
 }
 
 interface PastWinnerRow {
@@ -23,6 +25,7 @@ interface PastWinnerRow {
   periodKey: string;
   winners: string[];
   topScore: number;
+  lockedAt: string;
 }
 
 interface LeaderboardResponse {
@@ -38,67 +41,50 @@ export function LeaderboardPage() {
   const shouldReduceMotion = useReducedMotion();
   const { user } = useAuth();
 
-  const cachedTasksRes = getCached<{ tasks: TaskSummary[] }>('/tasks');
-  const initialTasks = cachedTasksRes
-    ? (() => {
-        const joined = cachedTasksRes.tasks.filter((t) => t.isMember);
-        return joined.length > 0 ? joined : cachedTasksRes.tasks;
-      })()
-    : [];
-  const initialTaskId = initialTasks[0]?.id ?? '';
-  const initialBoard = initialTaskId
-    ? getCached<LeaderboardResponse>(`/leaderboards/${initialTaskId}`) ?? null
-    : null;
-
-  const [tasks, setTasks] = useState<TaskSummary[]>(initialTasks);
-  const [selectedTaskId, setSelectedTaskId] = useState<string>(initialTaskId);
+  const cachedBoards = getCached<{ leaderboards: LeaderboardResponse[] }>('/leaderboards');
+  const [boards, setBoards] = useState<LeaderboardResponse[]>(cachedBoards?.leaderboards ?? []);
   const [period, setPeriod] = useState<PeriodTab>('weekly');
-  const [board, setBoard] = useState<LeaderboardResponse | null>(initialBoard);
-  const [loading, setLoading] = useState(!initialBoard);
+  const [expandedPast, setExpandedPast] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(!cachedBoards);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<{ tasks: TaskSummary[] }>('/tasks')
-      .then((res) => {
-        const joined = res.tasks.filter((t) => t.isMember);
-        const list = joined.length > 0 ? joined : res.tasks;
-        setTasks(list);
-        if (list.length > 0) {
-          setSelectedTaskId((prev) => prev || list[0].id);
-        } else {
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        setError(err instanceof ApiError ? err.message : 'Failed to load tasks');
-        setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    if (!selectedTaskId) return;
-    const cached = getCached<LeaderboardResponse>(`/leaderboards/${selectedTaskId}`);
-    if (cached) {
-      setBoard(cached);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-    apiFetch<LeaderboardResponse>(`/leaderboards/${selectedTaskId}`)
-      .then((res) => setBoard(res))
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load leaderboard'))
+    apiFetch<{ leaderboards: LeaderboardResponse[] }>('/leaderboards')
+      .then((res) => setBoards(res.leaderboards))
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load leaderboards'))
       .finally(() => setLoading(false));
-  }, [selectedTaskId]);
-
-  const rows = board ? (period === 'weekly' ? board.weekly : board.monthly) : [];
+  }, []);
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight">Leaderboard</h1>
-        <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-          Per-task weekly and monthly standings. Ties share the win.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight">Leaderboard</h1>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+            Per-task weekly and monthly standings across your joined tasks. Ties share the win.
+          </p>
+        </div>
+
+        {/* Period Toggle */}
+        <div className="inline-flex p-1 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] self-start sm:self-auto">
+          {(['weekly', 'monthly'] as const).map((p) => {
+            const active = period === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setPeriod(p)}
+                className={`min-h-[36px] px-3.5 rounded-[7px] text-xs font-medium cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {p === 'weekly' ? 'This Week' : 'This Month'}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {error && (
@@ -110,192 +96,183 @@ export function LeaderboardPage() {
         </div>
       )}
 
-      {tasks.length === 0 && !loading ? (
+      {loading ? (
+        <div className="space-y-4">
+          {[1, 2].map((n) => (
+            <Card key={n} className="space-y-3">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </Card>
+          ))}
+        </div>
+      ) : boards.length === 0 ? (
         <Card className="py-12 text-center text-xs text-[var(--text-secondary)]">
           No tasks available yet. Create or join a task to view leaderboards.
         </Card>
       ) : (
-        <>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Select task">
-              {tasks.map((task) => {
-                const active = task.id === selectedTaskId;
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setSelectedTaskId(task.id)}
-                    className={`min-h-[44px] px-4 rounded-[var(--radius-control)] text-xs sm:text-sm font-medium cursor-pointer border transition-colors ${
-                      active
-                        ? 'bg-[var(--accent-jade)] text-white border-transparent'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {task.name}
-                  </button>
-                );
-              })}
-            </div>
+        <div className="space-y-6">
+          {boards.map((board) => {
+            const rows = period === 'weekly' ? board.weekly : board.monthly;
+            const showPast = Boolean(expandedPast[board.task.id]);
 
-            <div
-              className="inline-flex p-1 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] self-start sm:self-auto"
-              role="tablist"
-              aria-label="Leaderboard period"
-            >
-              {(['weekly', 'monthly'] as const).map((tab) => {
-                const active = period === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setPeriod(tab)}
-                    className={`min-h-[38px] px-4 rounded-lg text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {tab === 'weekly' ? 'This Week' : 'This Month'}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {loading || !board ? (
-            <Card className="py-10 text-center text-xs text-[var(--text-muted)]">
-              Loading leaderboard...
-            </Card>
-          ) : (
-            <>
-              <Card className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-[var(--text-muted)] pb-2 border-b border-[var(--border-subtle)]">
-                  <span className="font-mono-tabular">
-                    {period === 'weekly'
-                      ? `Week of ${board.currentWeekKey}`
-                      : `Month ${board.currentMonthKey}`}
-                  </span>
-                  <span>Ties share rank</span>
+            return (
+              <Card key={board.task.id} className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">
+                      {board.task.name}
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                      {board.task.type}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
+                    <span className="font-mono-tabular">
+                      {period === 'weekly'
+                        ? `Week of ${board.currentWeekKey}`
+                        : `Month ${board.currentMonthKey}`}
+                    </span>
+                    <span className="hidden sm:inline">&bull; Ties share rank</span>
+                  </div>
                 </div>
 
                 {rows.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-6 text-center">
+                  <p className="text-xs text-[var(--text-secondary)] py-4">
                     No active members in this task yet.
                   </p>
                 ) : (
-                  <div className="space-y-2">
-                    {rows.map((entry) => {
-                      const isFirst = entry.rank === 1 && entry.score > 0;
-                      const isMe = entry.userId === user?.id;
+                  <div className="space-y-2.5">
+                    {rows.map((row) => {
+                      const isWinnerSpot = row.rank === 1 && row.score > 0;
                       return (
                         <motion.div
-                          key={entry.userId}
+                          key={row.userId}
                           layout={!shouldReduceMotion}
-                          transition={{ duration: 0.2, ease: 'easeOut' }}
-                          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-control)] border ${
-                            isFirst
-                              ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)] border-l-[3px] border-l-[var(--accent-ochre)]'
-                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                          className={`rounded-[10px] px-4 py-3 flex items-center justify-between gap-3 border ${
+                            isWinnerSpot
+                              ? 'border-[var(--accent-ochre)]/45 border-l-2 border-l-[var(--accent-ochre)] bg-[var(--bg-elevated)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
                           }`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-6 text-xs font-mono-tabular font-semibold text-[var(--text-muted)] shrink-0">
-                              #{entry.rank}
+                            <span
+                              className={`w-6 text-xs font-mono-tabular font-semibold shrink-0 ${
+                                isWinnerSpot
+                                  ? 'text-[var(--accent-ochre-text)]'
+                                  : 'text-[var(--text-muted)]'
+                              }`}
+                            >
+                              #{row.rank}
                             </span>
 
-                            <div className="w-8 h-8 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-xs font-semibold shrink-0">
-                              {entry.username.slice(0, 2).toUpperCase()}
+                            <div className="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] flex items-center justify-center text-xs font-semibold shrink-0">
+                              {row.username.slice(0, 2).toUpperCase()}
                             </div>
 
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-semibold truncate">
-                                  {entry.username} {isMe ? '(You)' : ''}
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-sm font-semibold truncate">
+                                  {row.username} {row.userId === user?.id ? '(You)' : ''}
+                                </p>
+                                <span
+                                  title="Current daily streak"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-mono-tabular font-semibold text-[#F97316]"
+                                >
+                                  {row.dailyStreak}
+                                  <Flame className="w-3 h-3 fill-[#F97316]" aria-hidden="true" />
                                 </span>
-                                {entry.isTied && (
-                                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                                    Tied
-                                  </span>
-                                )}
                               </div>
-
-                              <p className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] mt-0.5">
-                                <Trophy
-                                  className={`w-3 h-3 ${
-                                    isFirst
-                                      ? 'text-[var(--accent-ochre-text)]'
-                                      : 'text-[var(--text-muted)]'
-                                  }`}
-                                  strokeWidth={1.75}
-                                  aria-hidden="true"
-                                />
+                              <p className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
                                 <span className="font-mono-tabular">
-                                  {entry.wins} {entry.wins === 1 ? 'win' : 'wins'}
+                                  Today:{' '}
+                                  <span className="text-[var(--text-secondary)]">
+                                    {formatAmount(
+                                      row.todayScore,
+                                      board.task.type,
+                                      board.task.unit,
+                                    )}
+                                  </span>
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Trophy className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
+                                  <span className="font-mono-tabular">
+                                    {row.wins} {row.wins === 1 ? 'win' : 'wins'}
+                                  </span>
                                 </span>
                               </p>
                             </div>
                           </div>
 
-                          <div className="text-right shrink-0 font-mono-tabular text-sm font-bold">
-                            {formatAmount(entry.score, board.task.type, board.task.unit)}
-                          </div>
+                          <p className="text-sm font-semibold font-mono-tabular text-[var(--text-primary)] shrink-0">
+                            {formatAmount(row.score, board.task.type, board.task.unit)}
+                          </p>
                         </motion.div>
                       );
                     })}
                   </div>
                 )}
-              </Card>
 
-              <Card className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Award
-                    className="w-4 h-4 text-[var(--accent-ochre-text)]"
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                    Locked Past Winners
-                  </h2>
-                </div>
+                {board.pastWinners.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--border-subtle)]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedPast((prev) => ({
+                          ...prev,
+                          [board.task.id]: !prev[board.task.id],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Award
+                        className="w-3.5 h-3.5 text-[var(--accent-ochre-text)]"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Locked Past Winners ({board.pastWinners.length})</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          showPast ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
 
-                {board.pastWinners.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-3">
-                    No completed periods locked yet.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[var(--border-subtle)]">
-                    {board.pastWinners.map((item) => (
-                      <div
-                        key={item.id}
-                        className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs sm:text-sm"
-                      >
-                        <span className="text-[var(--text-secondary)] font-mono-tabular">
-                          {item.periodType === 'WEEKLY'
-                            ? `Week of ${item.periodKey}`
-                            : `Month ${item.periodKey}`}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {item.winners.length > 0 ? item.winners.join(' & ') : 'No winner'}
-                          </span>
-                          {item.winners.length > 0 && (
-                            <span className="text-xs font-mono-tabular px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-                              {formatAmount(item.topScore, board.task.type, board.task.unit)}
+                    {showPast && (
+                      <div className="mt-3 divide-y divide-[var(--border-subtle)]">
+                        {board.pastWinners.map((pw) => (
+                          <div
+                            key={pw.id}
+                            className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div>
+                              <span className="font-mono-tabular font-medium text-[var(--text-primary)]">
+                                {pw.periodType === 'WEEKLY'
+                                  ? `Week of ${pw.periodKey}`
+                                  : `Month ${pw.periodKey}`}
+                              </span>
+                              <span className="text-[var(--text-muted)] ml-2">
+                                {pw.winners.length > 0
+                                  ? `Winner: ${pw.winners.join(', ')}`
+                                  : 'No winner'}
+                              </span>
+                            </div>
+                            <span className="font-mono-tabular text-[var(--text-secondary)]">
+                              {pw.winners.length > 0
+                                ? formatAmount(pw.topScore, board.task.type, board.task.unit)
+                                : '—'}
                             </span>
-                          )}
-                        </div>
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
               </Card>
-            </>
-          )}
-        </>
+            );
+          })}
+        </div>
       )}
     </div>
   );

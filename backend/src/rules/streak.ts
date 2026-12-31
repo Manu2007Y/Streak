@@ -23,9 +23,13 @@ export function getLeavePeriodIndex(appDate: string, periodWeeks: number): numbe
   return Math.floor(daysSinceMondayEpoch / periodDays);
 }
 
-/** Compensation requires 2x for the missed day + 1x for today (3x total). */
-export function getCompensationRequiredAmount(dailyMinimum: number): number {
-  return dailyMinimum * 3;
+/** Compensation requires 2x the remaining uncompleted work from the missed day + 1x for today. */
+export function getCompensationRequiredAmount(
+  dailyMinimum: number,
+  missedDayDone = 0,
+): number {
+  const remaining = Math.max(0, dailyMinimum - Math.max(0, missedDayDone));
+  return remaining * 2 + dailyMinimum;
 }
 
 export interface EvaluateDayInput {

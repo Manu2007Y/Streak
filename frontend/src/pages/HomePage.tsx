@@ -50,6 +50,8 @@ interface SidebarLeaderboardRow {
   username: string;
   score: number;
   wins: number;
+  dailyStreak: number;
+  todayScore: number;
 }
 
 interface SidebarLeaderboardData {
@@ -342,7 +344,7 @@ export function HomePage() {
                       </div>
 
                       <p className="text-xs text-[var(--text-secondary)]">
-                        Target: Compensate 3x (
+                        Target: Compensate (
                         <span className="font-mono-tabular font-medium text-[var(--text-primary)]">
                           {formatAmount(comp.targetAmount, task.type, task.unit)}
                         </span>{' '}
@@ -668,21 +670,38 @@ export function HomePage() {
                         {row.username.slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-[var(--text-primary)] truncate">
-                          {row.username} {row.userId === user?.id ? '(You)' : ''}
-                        </p>
-                        {row.wins > 0 && (
-                          <p className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                            <TrendingUp
-                              className="w-3 h-3 text-[var(--accent-jade-text)]"
-                              strokeWidth={1.75}
-                              aria-hidden="true"
-                            />
-                            <span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="text-xs font-medium text-[var(--text-primary)] truncate">
+                            {row.username} {row.userId === user?.id ? '(You)' : ''}
+                          </p>
+                          <span
+                            title="Daily streak"
+                            className="inline-flex items-center gap-0.5 text-[11px] font-mono-tabular font-semibold text-[#F97316] shrink-0"
+                          >
+                            {row.dailyStreak ?? 0}
+                            <Flame className="w-3 h-3 fill-[#F97316]" aria-hidden="true" />
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                          Today:{' '}
+                          {sidebarBoard
+                            ? formatAmount(
+                                row.todayScore ?? 0,
+                                sidebarBoard.taskType,
+                                sidebarBoard.taskUnit,
+                              )
+                            : row.todayScore ?? 0}
+                          {row.wins > 0 && (
+                            <span className="inline-flex items-center gap-1 ml-2 text-[var(--accent-jade-text)] font-sans">
+                              <TrendingUp
+                                className="w-3 h-3"
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
                               {row.wins} {row.wins === 1 ? 'win' : 'wins'}
                             </span>
-                          </p>
-                        )}
+                          )}
+                        </p>
                       </div>
                     </div>
                     <p className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)] shrink-0">
