@@ -438,7 +438,7 @@ export function buildActivityHtmlReport(params: {
     .num { text-align: right; }
     .strong { font-weight: 600; color: var(--text); }
     .muted { color: var(--muted); }
-    .notes { display: inline-block; max-width: 280px; white-space: pre-wrap; color: var(--secondary); font-size: 12px; line-height: 1.45; }
+    .notes { display: inline-block; max-width: 380px; white-space: pre-wrap; color: var(--secondary); font-size: 12px; line-height: 1.45; }
     .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); display: block; }
     .pill {
       display: inline-block;

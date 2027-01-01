@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { PendingCommitsCard } from '../components/commits/PendingCommitsCard';
+import { EntryDetailModal, type EntryDetailData } from '../components/entries/EntryDetailModal';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { ActivityHeatmap, type HeatmapCellStatus } from '../components/streak/ActivityHeatmap';
 import { WeekDots, type WeekDayDot } from '../components/streak/WeekDots';
@@ -143,6 +144,11 @@ export function HomePage() {
   const [modalTask, setModalTask] = useState<HomeTaskCard | null>(null);
   const [showQuickPick, setShowQuickPick] = useState(false);
   const [editingEntry, setEditingEntry] = useState<EntryItem | null>(null);
+  const [viewingEntry, setViewingEntry] = useState<{
+    detail: EntryDetailData;
+    entry: EntryItem;
+    task: HomeTaskCard;
+  } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [sidebarPeriod, setSidebarPeriod] = useState<SidebarPeriod>('weekly');
 
@@ -658,7 +664,32 @@ export function HomePage() {
                             key={entry.id}
                             className="flex items-center justify-between gap-2 text-xs py-1.5 px-2.5 rounded-lg bg-[var(--bg-elevated)]"
                           >
-                            <div className="min-w-0 font-mono-tabular">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewingEntry({
+                                  entry,
+                                  task,
+                                  detail: {
+                                    id: entry.id,
+                                    taskName: task.name,
+                                    taskType: task.type,
+                                    taskUnit: task.unit,
+                                    appDate: entry.appDate,
+                                    questionNumber: entry.questionNumber,
+                                    difficulty: entry.difficulty,
+                                    status: entry.status,
+                                    notes: entry.notes,
+                                    imageData: entry.imageData,
+                                    minutes: entry.minutes,
+                                    count: entry.count,
+                                    pointsAwarded: entry.pointsAwarded,
+                                  },
+                                })
+                              }
+                              className="min-w-0 font-mono-tabular text-left hover:text-[var(--accent-jade-text)] transition-colors cursor-pointer"
+                              title={entry.notes ? 'Click to read full note' : 'Click to view entry'}
+                            >
                               {task.type === 'DSA' ? (
                                 <span>
                                   #{entry.questionNumber} &bull; {entry.difficulty} &bull;{' '}
@@ -666,21 +697,21 @@ export function HomePage() {
                                   <strong className="text-[var(--accent-jade-text)]">
                                     +{entry.pointsAwarded} pts
                                   </strong>
-                                  {entry.notes ? ' • 📝' : ''}
+                                  {entry.notes ? ' • 📝 Read note' : ''}
                                   {entry.imageData ? ' • 🖼️' : ''}
                                 </span>
                               ) : task.type === 'NUMBER' ? (
                                 <span>
                                   {entry.count ?? 0} logged
-                                  {entry.notes ? ' • 📝' : ''}
+                                  {entry.notes ? ' • 📝 Read note' : ''}
                                 </span>
                               ) : (
                                 <span>
                                   {formatAmount(entry.minutes ?? 0, task.type, task.unit)} logged
-                                  {entry.notes ? ' • 📝' : ''}
+                                  {entry.notes ? ' • 📝 Read note' : ''}
                                 </span>
                               )}
-                            </div>
+                            </button>
 
                             <div className="flex items-center gap-1 shrink-0">
                               <button
@@ -933,6 +964,17 @@ export function HomePage() {
               setTimeout(() => setCommitNotice(null), 5000);
             }
             void loadData();
+          }}
+        />
+      )}
+
+      {viewingEntry && (
+        <EntryDetailModal
+          entry={viewingEntry.detail}
+          onClose={() => setViewingEntry(null)}
+          onEdit={() => {
+            setEditingEntry(viewingEntry.entry);
+            setModalTask(viewingEntry.task);
           }}
         />
       )}

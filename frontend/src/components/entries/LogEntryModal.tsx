@@ -1,4 +1,4 @@
-import { AlertTriangle, ImagePlus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ImagePlus, Maximize2, Minimize2, Trash2, X } from 'lucide-react';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '../../api/client';
 import {
@@ -86,6 +86,7 @@ export function LogEntryModal({
   );
   const [status, setStatus] = useState<DsaStatus>(initialEntry?.status ?? 'OPTIMAL');
   const [notes, setNotes] = useState(initialEntry?.notes ?? '');
+  const [notesExpanded, setNotesExpanded] = useState(false);
   const [imageData, setImageData] = useState<string | null>(initialEntry?.imageData ?? null);
 
   const initialCount =
@@ -218,7 +219,11 @@ export function LogEntryModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <Card className="w-full sm:max-w-md rounded-b-none sm:rounded-[var(--radius-card)] max-h-[90vh] overflow-y-auto space-y-5">
+      <Card
+        className={`w-full ${
+          notesExpanded ? 'sm:max-w-2xl' : 'sm:max-w-xl'
+        } rounded-b-none sm:rounded-[var(--radius-card)] max-h-[92vh] overflow-y-auto space-y-5 transition-[max-width] duration-150`}
+      >
         <div className="flex items-center justify-between">
           <div>
             <h2 id="log-entry-title" className="text-lg font-bold tracking-tight">
@@ -440,24 +445,61 @@ export function LogEntryModal({
 
           {/* Optional Notes (all task types) */}
           <div className="space-y-1.5">
-            <label
-              htmlFor="entry-notes"
-              className="block text-xs font-medium text-[var(--text-secondary)]"
-            >
-              Notes <span className="text-[var(--text-muted)]">(optional)</span>
-            </label>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label
+                htmlFor="entry-notes"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Notes <span className="text-[var(--text-muted)]">(optional)</span>
+              </label>
+              <div className="flex items-center gap-2">
+                {isDsa && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tpl = 'Approach:\n\nTime: O()\nSpace: O()\nEdge cases: ';
+                      setNotes((prev) => (prev.trim() ? `${prev.trim()}\n\n${tpl}` : tpl));
+                    }}
+                    className="text-[11px] font-medium px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    + DSA template
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotesExpanded((v) => !v)}
+                  aria-label={notesExpanded ? 'Shrink notes editor' : 'Expand notes editor'}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {notesExpanded ? (
+                    <>
+                      <Minimize2 className="w-3 h-3" aria-hidden="true" />
+                      Shrink
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                      Expand
+                    </>
+                  )}
+                </button>
+                <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                  {notes.length} / 5000
+                </span>
+              </div>
+            </div>
             <textarea
               id="entry-notes"
-              rows={2}
-              maxLength={2000}
+              rows={notesExpanded ? 12 : 5}
+              maxLength={5000}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder={
                 isDsa
-                  ? 'Write your notes (approach, time/space complexity)...'
+                  ? 'Write your notes (approach, intuition, edge cases, time/space complexity)...'
                   : 'Optional notes...'
               }
-              className="w-full px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm focus:outline-none focus:border-[var(--accent-jade)] resize-y"
+              className="w-full px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs sm:text-sm leading-relaxed focus:outline-none focus:border-[var(--accent-jade)] resize-y"
             />
           </div>
 

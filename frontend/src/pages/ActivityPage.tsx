@@ -2,6 +2,7 @@ import { Download, Pencil, Search, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { API_BASE, ApiError, apiFetch, getCached } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { EntryDetailModal, type EntryDetailData } from '../components/entries/EntryDetailModal';
 import { LogEntryModal } from '../components/entries/LogEntryModal';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -78,6 +79,10 @@ export function ActivityPage() {
   const [deleteCommitMessage, setDeleteCommitMessage] = useState('');
   const [commitNotice, setCommitNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewingEntry, setViewingEntry] = useState<{
+    detail: EntryDetailData;
+    rawRow: ActivityRow;
+  } | null>(null);
 
   useEscapeKey(() => setDeleteCommitTarget(null), Boolean(deleteCommitTarget));
 
@@ -449,11 +454,13 @@ export function ActivityPage() {
                     <>
                       <th className="py-3.5 px-4 font-medium">Count</th>
                       <th className="py-3.5 px-4 font-medium">Daily Minimum</th>
+                      <th className="py-3.5 px-4 font-medium">Notes</th>
                     </>
                   ) : (
                     <>
                       <th className="py-3.5 px-4 font-medium">Time Spent</th>
                       <th className="py-3.5 px-4 font-medium">Daily Minimum</th>
+                      <th className="py-3.5 px-4 font-medium">Notes</th>
                     </>
                   )}
                   <th className="py-3.5 px-4 font-medium">Day Status</th>
@@ -474,11 +481,39 @@ export function ActivityPage() {
                         </td>
                         <td className="py-3 px-4">{row.difficulty ?? '—'}</td>
                         <td className="py-3 px-4">{row.status ?? '—'}</td>
-                        <td className="py-3 px-4 max-w-[220px]">
+                        <td className="py-3 px-4 max-w-[360px]">
                           {row.notes ? (
-                            <span className="text-xs text-[var(--text-secondary)] line-clamp-2">
-                              {row.notes}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewingEntry({
+                                  rawRow: row,
+                                  detail: {
+                                    id: row.entryId ?? row.appDate,
+                                    taskName: activeTaskActivity.task.name,
+                                    taskType: activeTaskActivity.task.type,
+                                    taskUnit: activeTaskActivity.task.unit,
+                                    appDate: row.appDate,
+                                    questionNumber: row.questionNumber,
+                                    difficulty: row.difficulty,
+                                    status: row.status,
+                                    notes: row.notes,
+                                    imageData: row.imageData,
+                                    minutes: row.minutes,
+                                    count: row.count,
+                                    pointsAwarded: row.pointsAwarded,
+                                  },
+                                })
+                              }
+                              className="text-left group cursor-pointer block w-full"
+                            >
+                              <span className="text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] line-clamp-2 transition-colors">
+                                {row.notes}
+                              </span>
+                              <span className="text-[11px] font-medium text-[var(--accent-jade-text)] opacity-80 group-hover:opacity-100">
+                                Read full
+                              </span>
+                            </button>
                           ) : (
                             <span className="text-[var(--text-muted)]">—</span>
                           )}
@@ -506,6 +541,43 @@ export function ActivityPage() {
                         <td className="py-3 px-4 font-mono-tabular text-[var(--text-secondary)]">
                           {row.dailyMinimum ?? '—'}
                         </td>
+                        <td className="py-3 px-4 max-w-[360px]">
+                          {row.notes ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewingEntry({
+                                  rawRow: row,
+                                  detail: {
+                                    id: row.entryId ?? row.appDate,
+                                    taskName: activeTaskActivity.task.name,
+                                    taskType: activeTaskActivity.task.type,
+                                    taskUnit: activeTaskActivity.task.unit,
+                                    appDate: row.appDate,
+                                    questionNumber: row.questionNumber,
+                                    difficulty: row.difficulty,
+                                    status: row.status,
+                                    notes: row.notes,
+                                    imageData: row.imageData,
+                                    minutes: row.minutes,
+                                    count: row.count,
+                                    pointsAwarded: row.pointsAwarded,
+                                  },
+                                })
+                              }
+                              className="text-left group cursor-pointer block w-full"
+                            >
+                              <span className="text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] line-clamp-2 transition-colors">
+                                {row.notes}
+                              </span>
+                              <span className="text-[11px] font-medium text-[var(--accent-jade-text)] opacity-80 group-hover:opacity-100">
+                                Read full
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">—</span>
+                          )}
+                        </td>
                       </>
                     ) : (
                       <>
@@ -524,6 +596,43 @@ export function ActivityPage() {
                                 activeTaskActivity.task.unit,
                               )
                             : '—'}
+                        </td>
+                        <td className="py-3 px-4 max-w-[360px]">
+                          {row.notes ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewingEntry({
+                                  rawRow: row,
+                                  detail: {
+                                    id: row.entryId ?? row.appDate,
+                                    taskName: activeTaskActivity.task.name,
+                                    taskType: activeTaskActivity.task.type,
+                                    taskUnit: activeTaskActivity.task.unit,
+                                    appDate: row.appDate,
+                                    questionNumber: row.questionNumber,
+                                    difficulty: row.difficulty,
+                                    status: row.status,
+                                    notes: row.notes,
+                                    imageData: row.imageData,
+                                    minutes: row.minutes,
+                                    count: row.count,
+                                    pointsAwarded: row.pointsAwarded,
+                                  },
+                                })
+                              }
+                              className="text-left group cursor-pointer block w-full"
+                            >
+                              <span className="text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] line-clamp-2 transition-colors">
+                                {row.notes}
+                              </span>
+                              <span className="text-[11px] font-medium text-[var(--accent-jade-text)] opacity-80 group-hover:opacity-100">
+                                Read full
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">—</span>
+                          )}
                         </td>
                       </>
                     )}
@@ -630,9 +739,37 @@ export function ActivityPage() {
                 </div>
 
                 {row.notes && (
-                  <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
-                    {row.notes}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setViewingEntry({
+                        rawRow: row,
+                        detail: {
+                          id: row.entryId ?? row.appDate,
+                          taskName: activeTaskActivity.task.name,
+                          taskType: activeTaskActivity.task.type,
+                          taskUnit: activeTaskActivity.task.unit,
+                          appDate: row.appDate,
+                          questionNumber: row.questionNumber,
+                          difficulty: row.difficulty,
+                          status: row.status,
+                          notes: row.notes,
+                          imageData: row.imageData,
+                          minutes: row.minutes,
+                          count: row.count,
+                          pointsAwarded: row.pointsAwarded,
+                        },
+                      })
+                    }
+                    className="text-left w-full rounded-[var(--radius-control)] bg-[var(--bg-elevated)]/60 p-2.5 border border-[var(--border-subtle)] cursor-pointer"
+                  >
+                    <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap line-clamp-3">
+                      {row.notes}
+                    </p>
+                    <span className="text-[11px] font-medium text-[var(--accent-jade-text)]">
+                      Tap to read full note
+                    </span>
+                  </button>
                 )}
 
                 {row.imageData && (
@@ -682,6 +819,33 @@ export function ActivityPage() {
             ))}
           </div>
         </>
+      )}
+
+      {viewingEntry && (
+        <EntryDetailModal
+          entry={viewingEntry.detail}
+          onClose={() => setViewingEntry(null)}
+          onEdit={
+            viewingEntry.rawRow.entryId
+              ? () => {
+                  const row = viewingEntry.rawRow;
+                  setEditingEntry({
+                    id: row.entryId!,
+                    taskId: row.taskId,
+                    appDate: row.appDate,
+                    questionNumber: row.questionNumber,
+                    difficulty: row.difficulty,
+                    status: row.status,
+                    notes: row.notes,
+                    imageData: row.imageData,
+                    minutes: row.minutes,
+                    count: row.count,
+                    pointsAwarded: row.pointsAwarded ?? 0,
+                  });
+                }
+              : undefined
+          }
+        />
       )}
 
       {editingEntry && modalTaskSummary && data && (

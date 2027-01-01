@@ -25,7 +25,7 @@ const imageDataSchema = z
   .nullable()
   .optional();
 
-const notesSchema = z.string().trim().max(2000, 'Notes must be at most 2000 characters').nullable().optional();
+const notesSchema = z.string().trim().max(5000, 'Notes must be at most 5000 characters').nullable().optional();
 
 const createEntrySchema = z.object({
   taskId: z.string().min(1),
